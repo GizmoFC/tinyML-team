@@ -151,7 +151,7 @@ def main() -> None:
     # Summary table. Drop = baseline score - cut score, in points (x100) 
     # Summary: accuracy drop in mIoU points vs. the unpruned model on the same images.
     b = done[("none", 0.0)]
-    rows = sorted((r for r in done.values() if r["group"] != "none"), key=lambda r: (GROUPS.index(r["group"]), r["ratio"]))
+    rows = sorted((r for r in done.values() if r["group"] != "none"), key=lambda r: (r["group"], r["ratio"]))
     fields = ["group", "ratio", *[f"drop_{m}" for m in METRICS], "encoder_fp16_MB", "params_removed_pct", "macs_removed_pct"]
     with open(args.out / "summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)

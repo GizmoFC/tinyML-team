@@ -37,7 +37,11 @@ def _block_types():
 
 
 def group_blocks(sam, group: str) -> list[nn.Module]:
-    """Find every prunable block inside one part of the encoder (e.g. all blocks in stage 4)."""
+    """Find every prunable block inside one part of the encoder (e.g. all blocks in stage 4).
+    Add ".N" to get only block N of that part, e.g. "stage4.0" = the first block of stage 4."""
+    if "." in group:
+        part, n = group.split(".")
+        return [group_blocks(sam, part)[int(n)]]
     ResBlock, FusedMBConv, MBConv = _block_types()
     enc = sam.image_encoder
     if group == "neck":
@@ -149,7 +153,7 @@ def parse_spec(items: list[str]) -> dict[str, float]:
     spec = {}
     for item in items:
         group, ratio = item.split(":")
-        if group not in GROUPS:
+        if group.split(".")[0] not in GROUPS:
             raise ValueError(f"unknown group {group!r}; choose from {GROUPS}")
         spec[group] = float(ratio)
     return spec
