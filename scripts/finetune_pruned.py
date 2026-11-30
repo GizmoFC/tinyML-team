@@ -45,7 +45,7 @@ sys.path.insert(0, str(REPO / "scripts"))  # so the scan script next to this one
 
 from team_sam.data import COCO_ROOT, load_splits
 from team_sam.model import load_sam
-from team_sam.prune import apply_spec, count_params, encoder_macs, parse_spec
+from team_sam.prune import apply_spec, calibrate, count_params, encoder_macs, parse_spec
 
 from sensitivity_scan import evaluate, load_eval_set  # same scoring as the scan
 
@@ -108,6 +108,8 @@ def main() -> None:
     ap.add_argument("--eval-limit", type=int, default=100, help="val photos for scoring (same as the scan)")
     ap.add_argument("--skip-eval-before", action="store_true", help="skip scoring the cut model before retraining")
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--importance", choices=["weight", "activation"], default="weight",
+                    help="how to pick channels to cut (see team_sam/prune.py calibrate)")
     ap.add_argument("--amp", action="store_true", help="half precision (faster, but overflowed to nan on a T4)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
@@ -116,6 +118,8 @@ def main() -> None:
 
     spec = parse_spec(args.prune)
     name = "_".join(f"{g}-{int(round(r * 100))}" for g, r in spec.items())  # e.g. stage4-50_neck-25
+    if args.importance == "activation":
+        name += "_act"
     out = args.out / name
     out.mkdir(parents=True, exist_ok=True)
     dev = args.device
@@ -123,7 +127,12 @@ def main() -> None:
 
     # Teacher = original model. Student = a copy with the chosen parts cut.
     teacher = load_sam(weights=args.weights, device="cpu")
-    student = apply_spec(copy.deepcopy(teacher), spec)
+    student = copy.deepcopy(teacher)
+    if args.importance == "activation":
+        # Measure channel values on 16 training photos before cutting
+        paths = train_paths(args.limit_train)[:16]
+        calibrate(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in paths], list(spec))
+    apply_spec(student, spec)
     info = {
         "spec": spec,
         "encoder_fp16_MB": count_params(student.image_encoder) * 2 / 2**20,

@@ -35,7 +35,7 @@ sys.path.insert(0, str(REPO))
 from team_sam.data import eligible_instances, image_path, load_coco, load_splits 
 from team_sam.evaluate import TorchSegmenter, box_iou, click_ious 
 from team_sam.model import EfficientViTSamPredictor, load_sam 
-from team_sam.prune import GROUPS, count_params, encoder_macs, prune_group  
+from team_sam.prune import GROUPS, calibrate, count_params, encoder_macs, prune_group  
 
 METRICS = ("iou@1", "iou@3", "iou@5", "iou_box")
 
@@ -79,8 +79,12 @@ def main() -> None:
     ap.add_argument("--ratios", nargs="+", type=float, default=[0.25, 0.5, 0.75])
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
-    ap.add_argument("--out", type=Path, default=REPO / "results" / "sensitivity")
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--importance", choices=["weight", "activation"], default="weight",
+                    help="weight = Lab 2 rule (weight size). activation = weight size x value size on photos")
     args = ap.parse_args()
+    if args.out is None:  # keep the two importance rules in separate folders
+        args.out = REPO / "results" / ("sensitivity" if args.importance == "weight" else "sensitivity_activation")
 
     #if Colab disconnected, reload finished runs and skip them 
 
@@ -97,6 +101,11 @@ def main() -> None:
     items = load_eval_set(args.limit)
     # Load the real model once. Each run below works on a copy of it, so the original stays untouched.
     base = load_sam(weights=args.weights, device="cpu")
+    if args.importance == "activation":
+        # Measure channel values on 16 val photos that are NOT among the scored ones
+        extra = load_eval_set(min(args.limit + 16, len(load_splits()["val"])))[args.limit:]
+        calib = [base.transform(rgb) for _, rgb, _ in (extra or items[:16])]  # all 500 scored -> reuse 16
+        calibrate(base, calib)
     base_params = count_params(base.image_encoder)
     base_macs = encoder_macs(base)
 
