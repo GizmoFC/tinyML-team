@@ -45,7 +45,7 @@ sys.path.insert(0, str(REPO / "scripts"))  # so the scan script next to this one
 
 from team_sam.data import COCO_ROOT, load_splits
 from team_sam.model import load_sam
-from team_sam.prune import apply_spec, calibrate, count_params, encoder_macs, parse_spec
+from team_sam.prune import apply_spec, calibrate, count_params, encoder_macs, parse_spec, recalibrate_bn
 
 from sensitivity_scan import evaluate, load_eval_set  # same scoring as the scan
 
@@ -110,6 +110,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--importance", choices=["weight", "activation"], default="weight",
                     help="how to pick channels to cut (see team_sam/prune.py calibrate)")
+    ap.add_argument("--bn-recal", type=int, default=0,
+                    help="after cutting, recompute BatchNorm averages in the cut blocks on N training photos (e.g. 64)")
     ap.add_argument("--amp", action="store_true", help="half precision (faster, but overflowed to nan on a T4)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
@@ -120,6 +122,8 @@ def main() -> None:
     name = "_".join(f"{g}-{int(round(r * 100))}" for g, r in spec.items())  # e.g. stage4-50_neck-25
     if args.importance == "activation":
         name += "_act"
+    if args.bn_recal:
+        name += "_bn"
     out = args.out / name
     out.mkdir(parents=True, exist_ok=True)
     dev = args.device
@@ -143,6 +147,10 @@ def main() -> None:
           f"MACs -{info['macs_removed_pct']:.1f}%", flush=True)
     teacher = teacher.to(dev).eval()
     student = student.to(dev)
+    if args.bn_recal:
+        # Fix stale BatchNorm averages in the cut blocks before scoring and retraining
+        bn_paths = train_paths(args.limit_train)[: args.bn_recal]
+        recalibrate_bn(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in bn_paths], list(spec))
     for p in teacher.parameters():
         p.requires_grad_(False)
 
