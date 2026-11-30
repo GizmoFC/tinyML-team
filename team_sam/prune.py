@@ -138,3 +138,31 @@ def encoder_macs(sam, device="cpu") -> int:
     enc = sam.image_encoder.eval()
     x = torch.zeros(1, 3, 512, 512, device=device)
     return int(profile_macs(enc, x))
+
+def parse_spec(items: list[str]) -> dict[str, float]:
+    """Turn ["stage4:0.5", "neck:0.25"] into {"stage4": 0.5, "neck": 0.25}."""
+    spec = {}
+    for item in items:
+        group, ratio = item.split(":")
+        if group not in GROUPS:
+            raise ValueError(f"unknown group {group!r}; choose from {GROUPS}")
+        spec[group] = float(ratio)
+    return spec
+
+
+def apply_spec(sam, spec: dict[str, float]):
+    """Cut several parts at once, e.g. {"stage4": 0.5, "neck": 0.25}. Changes the model in place."""
+    for group, ratio in spec.items():
+        prune_group(sam, group, ratio)
+    return sam
+
+
+def load_pruned(path, device="cpu"):
+    """Load a pruned + retrained model saved by scripts/finetune_pruned.py.
+    The layer sizes changed, so we first cut a fresh model the same way, then load the saved weights."""
+    from team_sam.model import load_sam
+
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    sam = apply_spec(load_sam(device="cpu"), ckpt["spec"])
+    sam.load_state_dict(ckpt["state_dict"])
+    return sam.to(device).eval()
