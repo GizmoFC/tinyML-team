@@ -206,3 +206,31 @@ def calibrate(sam, inputs, groups=GROUPS) -> None:
         h.remove()
     for b in blocks:
         b._act_rms = (sums[b] / counts[b]).sqrt().cpu()  # stored on the block, used by prune_block
+
+
+@torch.no_grad()
+def recalibrate_bn(sam, inputs, groups, batch_size: int = 8) -> None:
+    """Recompute BatchNorm's stored averages inside the cut blocks, right after cutting.
+
+    Why: BatchNorm remembers the average and spread of its input from training. After a cut, its
+    input changes, so those numbers are stale. In stages 3-4 BatchNorm multiplies by up to ~320x
+    (found by Issa), so stale numbers blow small errors up. Re-measuring them on real photos fixes that.
+    Only BatchNorm layers inside the cut blocks are touched. The rest of the model stays exactly the same.
+    inputs: list of preprocessed photos (3 x 512 x 512 tensors, from sam.transform).
+    """
+    bns = [m for g in groups for b in group_blocks(sam, g) for m in b.modules() if isinstance(m, nn.BatchNorm2d)]
+    if not bns or not inputs:
+        return
+    momentum = [m.momentum for m in bns]
+    for m in bns:
+        m.reset_running_stats()
+        m.momentum = None  # None = plain average over all calibration photos
+    enc = sam.image_encoder.eval()
+    for m in bns:
+        m.train()  # only these layers measure their input. Everything else stays in eval mode
+    device = next(sam.parameters()).device
+    for i in range(0, len(inputs), batch_size):
+        enc(torch.stack(inputs[i : i + batch_size]).to(device))
+    for m, mom in zip(bns, momentum):
+        m.momentum = mom
+        m.eval()

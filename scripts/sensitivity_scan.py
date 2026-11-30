@@ -35,7 +35,7 @@ sys.path.insert(0, str(REPO))
 from team_sam.data import eligible_instances, image_path, load_coco, load_splits 
 from team_sam.evaluate import TorchSegmenter, box_iou, click_ious 
 from team_sam.model import EfficientViTSamPredictor, load_sam 
-from team_sam.prune import GROUPS, calibrate, count_params, encoder_macs, prune_group  
+from team_sam.prune import GROUPS, calibrate, count_params, encoder_macs, prune_group, recalibrate_bn  
 
 METRICS = ("iou@1", "iou@3", "iou@5", "iou_box")
 
@@ -80,11 +80,15 @@ def main() -> None:
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--bn-recal", type=int, default=0,
+                    help="after each cut, recompute BatchNorm averages in the cut blocks on N val photos (e.g. 64)")
     ap.add_argument("--importance", choices=["weight", "activation"], default="weight",
                     help="weight = Lab 2 rule (weight size). activation = weight size x value size on photos")
     args = ap.parse_args()
     if args.out is None:  # keep the two importance rules in separate folders
         args.out = REPO / "results" / ("sensitivity" if args.importance == "weight" else "sensitivity_activation")
+        if args.bn_recal:
+            args.out = args.out.with_name(args.out.name + "_bnrecal")
 
     #if Colab disconnected, reload finished runs and skip them 
 
@@ -109,6 +113,12 @@ def main() -> None:
     base_params = count_params(base.image_encoder)
     base_macs = encoder_macs(base)
 
+    bn_photos = []
+    if args.bn_recal:
+        # BatchNorm photos: val photos NOT among the scored ones (reuse scored ones only if none are left)
+        extra = load_eval_set(min(args.limit + args.bn_recal, len(load_splits()["val"])))[args.limit:]
+        bn_photos = [base.transform(rgb) for _, rgb, _ in (extra or items[: args.bn_recal])]
+
     # The run list. ("none", 0) = unpruned baseline, then every part x cut size
     plan = [("none", 0.0)] + [(g, r) for g in args.groups for r in args.ratios]
     for k, (group, ratio) in enumerate(plan, 1):
@@ -122,6 +132,8 @@ def main() -> None:
         params = count_params(sam.image_encoder)
         macs = encoder_macs(sam)
         sam = sam.to(args.device).eval()
+        if group != "none" and args.bn_recal:
+            recalibrate_bn(sam, bn_photos, [group])  # fix stale BatchNorm averages after the cut
         res = evaluate(sam, items)  # score the cut model
         row = {
             "group": group,
