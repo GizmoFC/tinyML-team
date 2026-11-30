@@ -27,6 +27,10 @@ scripts/setup_assets.sh            # L0 weights + COCO val2017 (~1 GB). Add --tr
 
 Use **torch 2.7** for export: coremltools 9 fails to convert the encoder with newer torch.
 
+Create the venv with **Python 3.11, 3.12 or 3.13**. torch 2.7.0 has no build for Python 3.14, so
+`pip install` fails there with "No matching distribution found for torch==2.7.0". On a Mac with
+Homebrew: `brew install python@3.12`, then `python3.12 -m venv .venv`.
+
 ## Phase 0 status
 
 | Step | Where | Status |
