@@ -1,0 +1,171 @@
+"""Pruning sensitivity scan: how much accuracy does each encoder part lose when pruned?
+
+[Concept] How does it work ? 
+  1. Load 100 test photos and their correct outlines once.
+  2. Score the normal (unpruned) model on them.
+  3. For each part (stage0..4, neck) and each cut size (25/50/75%): copy the model, cut only that part, score it, throw the copy away.
+  4. Print how many points each cut lost. Small loss = safe to prune.
+
+Technichal Details: 
+For every group (stage0..stage4, neck) and every ratio (default 25/50/75%), this copies the stock
+L0 model, prunes only that group's mid channels (team_sam/prune.py), and runs the frozen eval
+protocol (1/3/5-click + box mIoU) on the first N val images. No fine-tuning: the point is to rank
+groups by how fragile they are, not to get final numbers.
+
+Outputs: results/sensitivity/runs.jsonl (one line per run), summary.csv, and a printed table.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import csv
+import json
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from team_sam.data import eligible_instances, image_path, load_coco, load_splits 
+from team_sam.evaluate import TorchSegmenter, box_iou, click_ious 
+from team_sam.model import EfficientViTSamPredictor, load_sam 
+from team_sam.prune import GROUPS, count_params, encoder_macs, prune_group  
+
+METRICS = ("iou@1", "iou@3", "iou@5", "iou_box")
+
+
+# Load the photos once (re-reading them for all 19 runs would be slow)
+def load_eval_set(limit: int):
+    """Read the first `limit` val images and their GT masks once, so every run reuses them."""
+    coco = load_coco("val2017")
+    ids = load_splits()["val"][:limit]
+    items = []
+    for img_id in ids:
+        bgr = cv2.imread(str(image_path(coco, img_id)))
+        items.append((img_id, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), eligible_instances(coco, img_id)))
+    return items
+
+
+# Scoring: the exact same test as the team's baseline (team_sam/evaluate.py) 
+# For each object: simulate 1, 3 and 5 clicks, and a box drawn around it. Score = IoU, i.e. how much
+# the predicted outline overlaps the correct one (1.0 = perfect). Returns the average of each.
+@torch.no_grad()
+def evaluate(sam, items) -> dict:
+    seg = TorchSegmenter(EfficientViTSamPredictor(sam))
+    scores = {m: [] for m in METRICS}
+    for _, rgb, insts in items:
+        seg.set_image(rgb)
+        for inst in insts:
+            c = click_ious(seg, inst.mask, 5)
+            scores["iou@1"].append(c[0])
+            scores["iou@3"].append(c[2])
+            scores["iou@5"].append(c[4])
+            scores["iou_box"].append(box_iou(seg, inst.mask, inst.box_xyxy))
+    out = {m: float(np.mean(v)) for m, v in scores.items()}
+    out["num_instances"] = len(scores["iou@1"])
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=100, help="number of val images (500 = full val)")
+    ap.add_argument("--groups", nargs="+", default=GROUPS)
+    ap.add_argument("--ratios", nargs="+", type=float, default=[0.25, 0.5, 0.75])
+    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--weights", default=None)
+    ap.add_argument("--out", type=Path, default=REPO / "results" / "sensitivity")
+    args = ap.parse_args()
+
+    #if Colab disconnected, reload finished runs and skip them 
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    runs_path = args.out / "runs.jsonl"
+    done = {}
+    if runs_path.exists():
+        for line in runs_path.read_text().splitlines():
+            r = json.loads(line)
+            if r["limit"] == args.limit:
+                done[(r["group"], r["ratio"])] = r
+
+    print(f"device={args.device}  images={args.limit}  loading eval set...", flush=True)
+    items = load_eval_set(args.limit)
+    # Load the real model once. Each run below works on a copy of it, so the original stays untouched.
+    base = load_sam(weights=args.weights, device="cpu")
+    base_params = count_params(base.image_encoder)
+    base_macs = encoder_macs(base)
+
+    # The run list. ("none", 0) = unpruned baseline, then every part x cut size
+    plan = [("none", 0.0)] + [(g, r) for g in args.groups for r in args.ratios]
+    for k, (group, ratio) in enumerate(plan, 1):
+        if (group, ratio) in done:
+            print(f"[{k}/{len(plan)}] {group} {ratio:.0%}: already done, skipping")
+            continue
+        t0 = time.time()
+        sam = copy.deepcopy(base)  # fresh copy of the full model
+        if group != "none":
+            prune_group(sam, group, ratio)  # cut only this part
+        params = count_params(sam.image_encoder)
+        macs = encoder_macs(sam)
+        sam = sam.to(args.device).eval()
+        res = evaluate(sam, items)  # score the cut model
+        row = {
+            "group": group,
+            "ratio": ratio,
+            "limit": args.limit,
+            **res,
+            "encoder_params_M": params / 1e6,
+            "encoder_fp16_MB": params * 2 / 2**20,  # MiB, same unit as the 59 MB export
+            "params_removed_pct": 100 * (1 - params / base_params),
+            "encoder_GMACs": macs / 1e9,
+            "macs_removed_pct": 100 * (1 - macs / base_macs),
+            "seconds": time.time() - t0,
+        }
+        # Save run
+        with open(runs_path, "a") as f:
+            f.write(json.dumps(row) + "\n")
+        done[(group, ratio)] = row
+        print(
+            f"[{k}/{len(plan)}] {group:6s} {ratio:4.0%}  1-click {res['iou@1']:.3f}  box {res['iou_box']:.3f}"
+            f"  size {row['encoder_fp16_MB']:.1f} MB  MACs -{row['macs_removed_pct']:.1f}%  ({row['seconds']:.0f}s)",
+            flush=True,
+        )
+        del sam
+        if args.device.startswith("cuda"):
+            torch.cuda.empty_cache()
+
+    # Summary table. Drop = baseline score - cut score, in points (x100) 
+    # Summary: accuracy drop in mIoU points vs. the unpruned model on the same images.
+    b = done[("none", 0.0)]
+    rows = sorted((r for r in done.values() if r["group"] != "none"), key=lambda r: (GROUPS.index(r["group"]), r["ratio"]))
+    fields = ["group", "ratio", *[f"drop_{m}" for m in METRICS], "encoder_fp16_MB", "params_removed_pct", "macs_removed_pct"]
+    with open(args.out / "summary.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        for r in rows:
+            w.writerow({
+                "group": r["group"], "ratio": r["ratio"],
+                **{f"drop_{m}": round(100 * (b[m] - r[m]), 2) for m in METRICS},
+                "encoder_fp16_MB": round(r["encoder_fp16_MB"], 1),
+                "params_removed_pct": round(r["params_removed_pct"], 1),
+                "macs_removed_pct": round(r["macs_removed_pct"], 1),
+            })
+
+    print(f"\nUnpruned on these {args.limit} images: 1-click {100*b['iou@1']:.1f}, 3-click {100*b['iou@3']:.1f}, "
+          f"5-click {100*b['iou@5']:.1f}, box {100*b['iou_box']:.1f} mIoU;  encoder {b['encoder_fp16_MB']:.1f} MB, "
+          f"{b['encoder_GMACs']:.1f} GMACs")
+    print("Accuracy DROP in mIoU points (smaller = safer to prune):")
+    print(f"{'group':7s}{'cut':>5s}{'1-click':>9s}{'3-click':>9s}{'5-click':>9s}{'box':>7s}{'size':>9s}{'-MACs':>8s}")
+    for r in rows:
+        d = [100 * (b[m] - r[m]) for m in METRICS]
+        print(f"{r['group']:7s}{r['ratio']:5.0%}{d[0]:9.1f}{d[1]:9.1f}{d[2]:9.1f}{d[3]:7.1f}"
+              f"{r['encoder_fp16_MB']:7.1f}MB{r['macs_removed_pct']:7.1f}%")
+
+
+if __name__ == "__main__":
+    main()
