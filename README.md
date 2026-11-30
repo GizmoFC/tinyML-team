@@ -10,6 +10,7 @@ team_sam/          Python library: model loading, COCO splits, click simulation,
   coreml_backend.py  Core ML backend (macOS only), mirrors the iPhone preprocessing
 export/
   export_coreml.py stock L0 -> Core ML (encoder, decoder, optional per-stage sub-models)
+  quantize_coreml.py  any exported encoder -> 8-bit per-channel weight-only (FP16 activations)
 ios/TEAMBench/     Swift sources for the on-device latency benchmark app
 scripts/           setup_assets.sh, make_splits.py, make_bench_images.py
 splits/            frozen train/val/test image ids (DO NOT regenerate after results exist)
@@ -43,6 +44,7 @@ Homebrew: `brew install python@3.12`, then `python3.12 -m venv .venv`.
 | Compute-unit sweep + op placement | **Mac + iPhone** | todo |
 | Per-block-group timing to choose 2 groups to prune | **Mac + iPhone** | todo |
 | First-mask / repeat-prompt p50/p95 on iPhone | **Mac + iPhone** | todo |
+| 8-bit weight-only encoder (stock and any pruned variant) | any | script done: `export/quantize_coreml.py`; accuracy issue, see below |
 
 ### 1. Export (about 1 min on CPU)
 
@@ -63,6 +65,24 @@ Export notes:
 - The decoder is rewritten for batch size 1 without `repeat_interleave`, which Core ML cannot
   convert. It matches the PyTorch decoder exactly (max diff 0.0). It accepts 1–16 points; the
   box is points with labels 2/3; append (0,0,-1) when there is no box.
+
+### 1b. 8-bit weight quantization (any encoder)
+
+```bash
+python export/quantize_coreml.py coreml/L0_encoder_fp16.mlpackage   # -> coreml/L0_encoder_w8.mlpackage
+python export/quantize_coreml.py coreml/*_encoder_fp16.mlpackage    # every exported encoder, stock or pruned
+```
+
+The script only reads the Core ML model's weights, so stock and pruned encoders get exactly the same
+treatment: int8, linear symmetric, one scale per output channel, tensors under 2,048 values left FP16,
+no calibration data. Quantize only encoders (pair every variant with the stock `L0_decoder_fp16`). It
+prints size on disk and effective bits per weight and appends a row to `results/quantization.jsonl`.
+Stock L0: 58.7 -> 29.7 MB, 16.00 -> 8.07 bits/weight (30.72M weights).
+
+**Known issue (2026-11-30, Mac, CPU_AND_GPU, first 20 val images, 114 objects):** stock FP16 Core ML scores
+1-click 54.9 / box 80.4 mIoU (FP32 PyTorch on the same objects: 55.1 / 80.5), but the 8-bit encoder drops to
+**40.2 / 77.6**. Quantizing only conv layers gives the same result, and the error is spread across all conv
+layers rather than one block. Not yet investigated; needs fixing before 8-bit numbers are reported.
 
 ### 2. Desktop Core ML IoU check (Mac)
 
