@@ -111,6 +111,11 @@ def prune_block(block, ratio: float) -> tuple[int, int]:
     # Importance score per hidden channel: size (L2 norm) of the weights that read it.
     # Small score = the block barely listens to that channel = safe-ish to remove.
     importance = cons.conv.weight.detach().float().pow(2).sum(dim=(0, 2, 3)).sqrt()
+    # Activation-aware option: if calibrate() ran, also multiply by how big the channel's values
+    # really are on photos. A channel with small weights but huge values still matters.
+    act = getattr(block, "_act_rms", None)
+    if act is not None:
+        importance = importance * act.to(importance.device)
     # Pick the `keep` most important channels (sorted back into their original order).
     idx = torch.argsort(importance, descending=True)[:keep].sort().values.to(prod.conv.weight.device)
     _slice_out(prod, idx)  # the producer makes fewer channels
@@ -166,3 +171,34 @@ def load_pruned(path, device="cpu"):
     sam = apply_spec(load_sam(device="cpu"), ckpt["spec"])
     sam.load_state_dict(ckpt["state_dict"])
     return sam.to(device).eval()
+
+
+@torch.no_grad()
+def calibrate(sam, inputs, groups=GROUPS) -> None:
+    """Activation-aware importance: run a few photos through the encoder and record, for every
+    hidden channel, how big its values typically are (RMS). prune_block then uses
+    weight size x value size instead of weight size alone.
+    inputs: list of preprocessed photos (3 x 512 x 512 tensors, from sam.transform)."""
+    blocks = [b for g in groups for b in group_blocks(sam, g)]
+    sums = {b: 0.0 for b in blocks}
+    counts = {b: 0 for b in blocks}
+    hooks = []
+    for b in blocks:
+        cons = _mid_convs(b)[2].conv
+
+        # A hook is a small function PyTorch calls every time this layer runs. Here it reads the
+        # layer's input (the hidden channels) and adds up their squared values per channel.
+        def hook(module, inp, out, b=b):
+            x = inp[0].detach().float()
+            sums[b] = sums[b] + x.pow(2).sum(dim=(0, 2, 3))
+            counts[b] += x.shape[0] * x.shape[2] * x.shape[3]
+
+        hooks.append(cons.register_forward_hook(hook))
+    device = next(sam.parameters()).device
+    enc = sam.image_encoder.eval()
+    for x in inputs:
+        enc(x.unsqueeze(0).to(device))
+    for h in hooks:
+        h.remove()
+    for b in blocks:
+        b._act_rms = (sums[b] / counts[b]).sqrt().cpu()  # stored on the block, used by prune_block
