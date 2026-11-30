@@ -1,0 +1,140 @@
+"""Channel pruning for the EfficientViT-SAM-L0 image encoder.
+
+[Concept] How does it work ? 
+  Every block in the encoder works like this:  input channels -> EXPAND to many hidden channels -> shrink back.
+  This file removes some of those hidden ("middle") channels. Because the block's input and output
+  sizes stay the same, the rest of the model (other blocks, the neck, the decoder) never notices.
+
+  Which hidden channels get removed? The ones the block uses least. We measure "use" by how big the
+  weights are that read each hidden channel in the block's last layer.
+
+Technical Details:
+  Block types handled:
+  ResBlock     conv1 (makes hidden) -> conv2 (reads hidden)
+  FusedMBConv  spatial_conv (makes hidden) -> point_conv (reads hidden)
+  MBConv       inverted_conv (makes hidden) -> depth_conv (works on each hidden channel alone)
+               -> point_conv (reads hidden)
+  Stage 4's attention part (LiteMLA) is left alone. Its MBConvs hold most of stage 4's weights anyway.
+
+Groups (the parts we compare): stage0 .. stage4 (backbone stages) and neck (4 FusedMBConv blocks).
+"""
+
+from __future__ import annotations
+
+import torch
+import torch.nn as nn
+
+# The 6 parts of the encoder the scan compares.
+GROUPS = ["stage0", "stage1", "stage2", "stage3", "stage4", "neck"]
+
+
+def _block_types():
+    # Importing team_sam.model first makes the efficientvit code importable.
+    from team_sam.model import EVIT_ROOT  
+    from efficientvit.models.nn.ops import FusedMBConv, MBConv, ResBlock
+
+    return ResBlock, FusedMBConv, MBConv
+
+
+def group_blocks(sam, group: str) -> list[nn.Module]:
+    """Find every prunable block inside one part of the encoder (e.g. all blocks in stage 4)."""
+    ResBlock, FusedMBConv, MBConv = _block_types()
+    enc = sam.image_encoder
+    if group == "neck":
+        root = enc.neck.middle  # the neck's 4 blocks that mix the stage outputs
+    elif group.startswith("stage"):
+        root = enc.backbone.stages[int(group[5:])]  # "stage4" -> stages[4]
+    else:
+        raise ValueError(f"unknown group {group!r}; choose from {GROUPS}")
+    # Walk through everything inside that part and keep only the 3 block types we know how to cut.
+    return [m for m in root.modules() if isinstance(m, (ResBlock, FusedMBConv, MBConv))]
+
+
+def _mid_convs(block):
+    """For one block, return the layers that touch the hidden channels:
+    (layer that MAKES them, optional depthwise layer in between, layer that READS them)."""
+    ResBlock, FusedMBConv, MBConv = _block_types()
+    if isinstance(block, ResBlock):
+        return block.conv1, None, block.conv2
+    if isinstance(block, FusedMBConv):
+        return block.spatial_conv, None, block.point_conv
+    if isinstance(block, MBConv):
+        return block.inverted_conv, block.depth_conv, block.point_conv
+    raise TypeError(type(block))
+
+
+def _keep_count(mid: int, ratio: float, multiple: int = 8) -> int:
+    """How many hidden channels to KEEP. Round to a multiple of 8 for efficiency."""
+    keep = int(round(mid * (1.0 - ratio) / multiple)) * multiple
+    return max(multiple, min(mid, keep))
+
+
+def _slice_out(layer, idx: torch.Tensor, depthwise: bool = False) -> None:
+    """Shrink a layer so it only produces the hidden channels listed in idx.
+    A ConvLayer = convolution + (optional) BatchNorm, so both get trimmed the same way."""
+    conv = layer.conv
+    conv.weight = nn.Parameter(conv.weight.data[idx].clone())  # keep only those output filters
+    if conv.bias is not None:
+        conv.bias = nn.Parameter(conv.bias.data[idx].clone())
+    conv.out_channels = len(idx)
+    if depthwise:
+        # A depthwise layer handles each channel separately, so its input count shrinks too.
+        conv.in_channels = len(idx)
+        conv.groups = len(idx)
+    bn = layer.norm
+    if bn is not None:
+        # BatchNorm stores 4 numbers per channel. Keep the numbers of the channels we keep.
+        if not isinstance(bn, nn.BatchNorm2d):
+            raise TypeError(f"expected BatchNorm2d, got {type(bn)}")
+        bn.weight = nn.Parameter(bn.weight.data[idx].clone())
+        bn.bias = nn.Parameter(bn.bias.data[idx].clone())
+        bn.running_mean = bn.running_mean[idx].clone()
+        bn.running_var = bn.running_var[idx].clone()
+        bn.num_features = len(idx)
+
+
+def _slice_in(layer, idx: torch.Tensor) -> None:
+    """Shrink a layer so it only READS the hidden channels listed in idx."""
+    conv = layer.conv
+    conv.weight = nn.Parameter(conv.weight.data[:, idx].clone())
+    conv.in_channels = len(idx)
+
+
+@torch.no_grad()
+def prune_block(block, ratio: float) -> tuple[int, int]:
+    """Cut `ratio` (e.g. 0.5 = half) of one block's hidden channels. Returns (before, after) counts."""
+    prod, dw, cons = _mid_convs(block)
+    mid = prod.conv.out_channels
+    keep = _keep_count(mid, ratio)
+    if keep >= mid:
+        return mid, mid
+    # Importance score per hidden channel: size (L2 norm) of the weights that read it.
+    # Small score = the block barely listens to that channel = safe-ish to remove.
+    importance = cons.conv.weight.detach().float().pow(2).sum(dim=(0, 2, 3)).sqrt()
+    # Pick the `keep` most important channels (sorted back into their original order).
+    idx = torch.argsort(importance, descending=True)[:keep].sort().values.to(prod.conv.weight.device)
+    _slice_out(prod, idx)  # the producer makes fewer channels
+    if dw is not None:
+        _slice_out(dw, idx, depthwise=True)  # the middle depthwise layer handles fewer channels
+    _slice_in(cons, idx)  # the reader reads fewer channels
+    return mid, keep
+
+
+def prune_group(sam, group: str, ratio: float) -> list[tuple[int, int]]:
+    """Cut the same ratio from every block in one part. Changes the model in place."""
+    return [prune_block(b, ratio) for b in group_blocks(sam, group)]
+
+
+def count_params(module: nn.Module) -> int:
+    """Number of weights (x 2 bytes = size in FP16)."""
+    return sum(p.numel() for p in module.parameters())
+
+
+def encoder_macs(sam, device="cpu") -> int:
+    """Multiply-adds for one 512x512 photo through the encoder. A rough stand-in for speed:
+    fewer MACs usually means faster, but only the real iPhone timing tells us for sure."""
+    from torchprofile import profile_macs
+
+    enc = sam.image_encoder.eval()
+    x = torch.zeros(1, 3, 512, 512, device=device)
+    return int(profile_macs(enc, x))
