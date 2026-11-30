@@ -19,6 +19,12 @@ Produces:
   With --per-stage, it also writes one encoder sub-model per backbone stage plus
   the neck (L0_stage*_<prec>.mlpackage) for per-block timing in Xcode's
   Performance report.
+
+Pruned models: --pruned results/finetune/<name>/model.pt loads a checkpoint saved by
+scripts/finetune_pruned.py (via team_sam.prune.load_pruned) instead of stock L0. Every
+conversion setting is identical; only the weights differ. Outputs are named after the
+prune spec, e.g. L0_stage4-50_neck-25_encoder_fp16.mlpackage. The decoder is skipped,
+since pruning only changes the encoder and all models share the stock decoder.
 """
 
 from __future__ import annotations
@@ -142,7 +148,7 @@ def _precision(p: str):
     return ct.precision.FLOAT16 if p == "fp16" else ct.precision.FLOAT32
 
 
-def export_encoder(sam, out: Path, prec: str, target) -> Path:
+def export_encoder(sam, out: Path, prec: str, target, prefix: str = "L0", desc: str = "stock") -> Path:
     model = EncoderWithNorm(sam.image_encoder).eval()
     ex = torch.rand(1, 3, 512, 512) * 255
     traced = torch.jit.trace(model, ex)
@@ -154,8 +160,8 @@ def export_encoder(sam, out: Path, prec: str, target) -> Path:
         compute_precision=_precision(prec),
         minimum_deployment_target=target,
     )
-    ml.short_description = "EfficientViT-SAM-L0 image encoder (stock). Input: 512x512 RGB, mean-color padded."
-    path = out / f"L0_encoder_{prec}.mlpackage"
+    ml.short_description = f"EfficientViT-SAM-L0 image encoder ({desc}). Input: 512x512 RGB, mean-color padded."
+    path = out / f"{prefix}_encoder_{prec}.mlpackage"
     ml.save(str(path))
     return path
 
@@ -205,7 +211,7 @@ class _Neck(nn.Module):
         return self.norm(self.neck({"stage2": s2, "stage3": s3, "stage4": s4})["sam_encoder"])
 
 
-def export_stages(sam, out: Path, prec: str, target) -> list[Path]:
+def export_stages(sam, out: Path, prec: str, target, prefix: str = "L0") -> list[Path]:
     """One sub-model per backbone stage (stem = input_stem/stage0) plus the neck."""
     bb = sam.image_encoder.backbone
     x = (torch.rand(1, 3, 512, 512) * 255 - MEAN) / STD
@@ -227,7 +233,7 @@ def export_stages(sam, out: Path, prec: str, target) -> list[Path]:
             compute_precision=_precision(prec),
             minimum_deployment_target=target,
         )
-        p = out / f"L0_{name}_{prec}.mlpackage"
+        p = out / f"{prefix}_{name}_{prec}.mlpackage"
         ml.save(str(p))
         shapes = ", ".join(str(tuple(t.shape)) for t in ex)
         print(f"  {name}: inputs {shapes} -> {p.name}")
@@ -237,7 +243,9 @@ def export_stages(sam, out: Path, prec: str, target) -> list[Path]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--weights", default=None)
+    src = ap.add_mutually_exclusive_group()
+    src.add_argument("--weights", default=None, help="stock L0 checkpoint (default: assets/checkpoints)")
+    src.add_argument("--pruned", type=Path, default=None, help="pruned model.pt from scripts/finetune_pruned.py")
     ap.add_argument("--out", type=Path, default=Path("coreml"))
     ap.add_argument("--precision", choices=["fp16", "fp32"], default="fp16")
     ap.add_argument("--ios", type=int, default=17, choices=[16, 17, 18])
@@ -248,7 +256,20 @@ def main() -> None:
 
     target = {16: ct.target.iOS16, 17: ct.target.iOS17, 18: ct.target.iOS18}[args.ios]
     args.out.mkdir(parents=True, exist_ok=True)
-    sam = load_sam(weights=args.weights)
+    if args.pruned:
+        from team_sam.prune import load_pruned
+
+        spec = torch.load(args.pruned, map_location="cpu", weights_only=False)["spec"]
+        tag = "_".join(f"{g}-{int(round(r * 100))}" for g, r in spec.items())  # same naming as finetune_pruned.py
+        prefix, desc = f"L0_{tag}", f"pruned {tag}"
+        sam = load_pruned(args.pruned)
+        if not args.skip_decoder:
+            print("--pruned: skipping the decoder (unchanged by pruning; use the stock L0_decoder)")
+            args.skip_decoder = True
+        print(f"loaded pruned model {args.pruned} (spec {spec})")
+    else:
+        prefix, desc = "L0", "stock"
+        sam = load_sam(weights=args.weights)
     x = torch.rand(1, 3, 512, 512)
     with torch.no_grad():
         ref = sam.image_encoder(x)
@@ -256,11 +277,11 @@ def main() -> None:
         err = (sam.image_encoder(x) - ref).abs().max().item()
     print(f"patched {n} bicubic upsample layers; max |diff| vs torch bicubic = {err:.2e}")
     if not args.skip_encoder:
-        print("encoder ->", export_encoder(sam, args.out, args.precision, target))
+        print("encoder ->", export_encoder(sam, args.out, args.precision, target, prefix, desc))
     if not args.skip_decoder:
         print("decoder ->", export_decoder(sam, args.out, args.precision, target))
     if args.per_stage:
-        export_stages(sam, args.out, args.precision, target)
+        export_stages(sam, args.out, args.precision, target, prefix)
 
 
 if __name__ == "__main__":
