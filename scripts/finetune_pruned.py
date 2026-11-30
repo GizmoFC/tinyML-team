@@ -11,7 +11,8 @@ Technical Details:
   Only the image encoder is trained. The decoder is shared with the original model and stays frozen.
   Loss = MSE between student and teacher image embeddings (1 x 256 x 64 x 64), the same signal
   EfficientViT-SAM was trained with. BatchNorm statistics are frozen (small batches make them noisy).
-  AdamW + cosine learning rate, mixed precision on GPU. Images get a random left-right flip.
+  AdamW + cosine learning rate. Images get a random left-right flip.
+  Full precision (FP32) by default: in half precision this model's attention overflows and the loss becomes nan.
 
 Usage (Colab GPU, after `scripts/setup_assets.sh --train`):
   python scripts/finetune_pruned.py --prune stage4:0.5 neck:0.25 --epochs 5
@@ -107,6 +108,7 @@ def main() -> None:
     ap.add_argument("--eval-limit", type=int, default=100, help="val photos for scoring (same as the scan)")
     ap.add_argument("--skip-eval-before", action="store_true", help="skip scoring the cut model before retraining")
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--amp", action="store_true", help="half precision (faster, but overflowed to nan on a T4)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
     ap.add_argument("--out", type=Path, default=REPO / "results" / "finetune")
@@ -117,7 +119,7 @@ def main() -> None:
     out = args.out / name
     out.mkdir(parents=True, exist_ok=True)
     dev = args.device
-    use_amp = dev.startswith("cuda")
+    use_amp = args.amp and dev.startswith("cuda")
 
     # Teacher = original model. Student = a copy with the chosen parts cut.
     teacher = load_sam(weights=args.weights, device="cpu")
@@ -150,7 +152,7 @@ def main() -> None:
         p.requires_grad_(True)
     loader = torch.utils.data.DataLoader(
         TrainImages(train_paths(args.limit_train), teacher.transform),
-        batch_size=args.batch_size, shuffle=True, num_workers=args.workers, drop_last=True, pin_memory=use_amp,
+        batch_size=args.batch_size, shuffle=True, num_workers=args.workers, drop_last=True, pin_memory=dev.startswith("cuda"),
     )
     steps = args.epochs * len(loader)
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
@@ -175,6 +177,9 @@ def main() -> None:
                     target = teacher.image_encoder(x)
                 pred = student.image_encoder(x)
             loss = F.mse_loss(pred.float(), target.float())
+            # Stop right away if the math blows up, instead of silently training nothing
+            if not torch.isfinite(loss):
+                raise FloatingPointError("loss is nan/inf. If you used --amp, run without it.")
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.step(opt)
