@@ -1,0 +1,12 @@
+where,kind,value,fits_fp16,denominator_min,q_max,k_max,v_max,vk_max,numerator_max,denominator_max
+neck,largest activation,79.02,True,,,,,,,
+norm,largest activation,0.89,True,,,,,,,
+stage0,largest activation,73.63,True,,,,,,,
+stage1,largest activation,49.8,True,,,,,,,
+stage2,largest activation,21.45,True,,,,,,,
+stage3,largest activation,14.92,True,,,,,,,
+stage4,largest activation,125.18,True,,,,,,,
+backbone.stages.4.op_list.1.context_module.main,attention,184.7,True,0.0004,2.0373,4.8241,5.9378,80.0275,166.6232,184.6987
+backbone.stages.4.op_list.2.context_module.main,attention,232.28,True,0.0006,3.5048,6.3687,9.0455,115.7151,178.2338,232.2843
+backbone.stages.4.op_list.3.context_module.main,attention,626.39,True,0.0,4.2109,14.5748,14.734,206.0061,463.4798,626.3853
+backbone.stages.4.op_list.4.context_module.main,attention,1604.22,True,0.0,5.5687,23.774,21.8365,347.8235,1604.2217,1422.8483
