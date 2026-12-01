@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 622" font-family="Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#fcfcfb"/>
+<text x="78" y="30" font-size="18" font-weight="600" fill="#0b0b0b">8-bit sensitivity of each EfficientViT-SAM-L0 encoder layer</text>
+<text x="78" y="52" font-size="12.5" fill="#52514e">Only that one layer quantized (int8 per-channel, weight-only); everything else FP16. 20 COCO val images (114 objects), Core ML CPU+GPU.</text>
+<rect x="78" y="66" width="12" height="12" rx="2" fill="#2a78d6"/><text x="96" y="76.5" font-size="12.5" fill="#0b0b0b">kept FP16 by default (block output 1x1 convs, stages 3-4)</text><rect x="478" y="66" width="12" height="12" rx="2" fill="#b9b8b2"/><text x="496" y="76.5" font-size="12.5" fill="#0b0b0b">quantized to 8 bits by default</text>
+<text x="78" y="104" font-size="13" font-weight="600" fill="#0b0b0b">Encoder output change (1 - cosine)</text>
+<line x1="78" x2="956" y1="282.0" y2="282.0" stroke="#52514e" stroke-width="1"/>
+<text x="70" y="286.0" font-size="11" fill="#52514e" text-anchor="end">0.00</text>
+<line x1="78" x2="956" y1="240.0" y2="240.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="244.0" font-size="11" fill="#52514e" text-anchor="end">0.02</text>
+<line x1="78" x2="956" y1="198.0" y2="198.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="202.0" font-size="11" fill="#52514e" text-anchor="end">0.04</text>
+<line x1="78" x2="956" y1="156.0" y2="156.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="160.0" font-size="11" fill="#52514e" text-anchor="end">0.06</text>
+<line x1="78" x2="956" y1="114.0" y2="114.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="118.0" font-size="11" fill="#52514e" text-anchor="end">0.08</text>
+<rect x="79.5" y="281.2" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L0 stages.0.0.conv (32x3x3x3): 1-cos 0.0004, 1-click drop -0.78</title></rect>
+<rect x="92.2" y="280.4" width="9.7" height="1.6" rx="1.5" fill="#b9b8b2"><title>L1 stages.0.1.conv1.conv (32x32x3x3): 1-cos 0.0008, 1-click drop +0.26</title></rect>
+<rect x="104.9" y="281.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L2 stages.0.1.conv2.conv (32x32x3x3): 1-cos 0.0001, 1-click drop -0.18</title></rect>
+<rect x="117.7" y="281.7" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L3 stages.1.0.spatial_conv.conv (512x32x3x3): 1-cos 0.0002, 1-click drop +0.13</title></rect>
+<rect x="130.4" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L4 stages.1.0.point_conv.conv (64x512x1x1): 1-cos 0.0000, 1-click drop +0.03</title></rect>
+<rect x="143.1" y="281.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L5 stages.1.1.spatial_conv.conv (256x64x3x3): 1-cos 0.0001, 1-click drop -0.67</title></rect>
+<rect x="155.8" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L6 stages.1.1.point_conv.conv (64x256x1x1): 1-cos 0.0000, 1-click drop +0.08</title></rect>
+<rect x="168.6" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L7 stages.2.0.spatial_conv.conv (1024x64x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="181.3" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L8 stages.2.0.point_conv.conv (128x1024x1x1): 1-cos 0.0000, 1-click drop +0.11</title></rect>
+<rect x="194.0" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L9 stages.2.1.spatial_conv.conv (512x128x3x3): 1-cos 0.0000, 1-click drop +0.09</title></rect>
+<rect x="206.7" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L10 stages.2.1.point_conv.conv (128x512x1x1): 1-cos 0.0000, 1-click drop +0.07</title></rect>
+<rect x="219.5" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L11 stages.3.0.inverted_conv.conv (2048x128x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="232.2" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L12 stages.3.0.depth_conv.conv (2048x1x3x3): 1-cos 0.0000, 1-click drop +0.07</title></rect>
+<rect x="244.9" y="262.8" width="9.7" height="19.2" rx="1.5" fill="#2a78d6"><title>L13 stages.3.0.point_conv.conv (256x2048x1x1): 1-cos 0.0091, 1-click drop +2.56</title></rect>
+<rect x="257.6" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L14 stages.3.1.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop +0.10</title></rect>
+<rect x="270.4" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L15 stages.3.1.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="283.1" y="241.8" width="9.7" height="40.2" rx="1.5" fill="#2a78d6"><title>L16 stages.3.1.point_conv.conv (256x1024x1x1): 1-cos 0.0191, 1-click drop +3.69</title></rect>
+<rect x="295.8" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L17 stages.3.2.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop +0.06</title></rect>
+<rect x="308.5" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L18 stages.3.2.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="321.3" y="146.2" width="9.7" height="135.8" rx="1.5" fill="#2a78d6"><title>L19 stages.3.2.point_conv.conv (256x1024x1x1): 1-cos 0.0647, 1-click drop +5.31</title></rect>
+<rect x="334.0" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L20 stages.3.3.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="346.7" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L21 stages.3.3.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="359.4" y="259.6" width="9.7" height="22.4" rx="1.5" fill="#2a78d6"><title>L22 stages.3.3.point_conv.conv (256x1024x1x1): 1-cos 0.0107, 1-click drop +1.16</title></rect>
+<rect x="372.2" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L23 stages.3.4.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="384.9" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L24 stages.3.4.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="397.6" y="242.2" width="9.7" height="39.8" rx="1.5" fill="#2a78d6"><title>L25 stages.3.4.point_conv.conv (256x1024x1x1): 1-cos 0.0190, 1-click drop +1.10</title></rect>
+<rect x="410.3" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L26 stages.4.0.inverted_conv.conv (6144x256x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="423.1" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L27 stages.4.0.depth_conv.conv (6144x1x3x3): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="435.8" y="274.2" width="9.7" height="7.8" rx="1.5" fill="#2a78d6"><title>L28 stages.4.0.point_conv.conv (512x6144x1x1): 1-cos 0.0037, 1-click drop +0.22</title></rect>
+<rect x="448.5" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L29 stages.4.1.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="461.2" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L30 stages.4.1.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="474.0" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L31 stages.4.1.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="486.7" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L32 stages.4.1.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="499.4" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L33 stages.4.1.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop +0.05</title></rect>
+<rect x="512.1" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L34 stages.4.1.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.69</title></rect>
+<rect x="524.9" y="173.2" width="9.7" height="108.8" rx="1.5" fill="#2a78d6"><title>L35 stages.4.1.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0518, 1-click drop +3.14</title></rect>
+<rect x="537.6" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L36 stages.4.2.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="550.3" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L37 stages.4.2.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="563.0" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L38 stages.4.2.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop +0.03</title></rect>
+<rect x="575.8" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L39 stages.4.2.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="588.5" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L40 stages.4.2.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="601.2" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L41 stages.4.2.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="613.9" y="211.5" width="9.7" height="70.5" rx="1.5" fill="#2a78d6"><title>L42 stages.4.2.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0336, 1-click drop +2.41</title></rect>
+<rect x="626.7" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L43 stages.4.3.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="639.4" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L44 stages.4.3.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="652.1" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L45 stages.4.3.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="664.8" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L46 stages.4.3.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="677.6" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L47 stages.4.3.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="690.3" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L48 stages.4.3.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="703.0" y="241.9" width="9.7" height="40.1" rx="1.5" fill="#2a78d6"><title>L49 stages.4.3.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0191, 1-click drop -1.04</title></rect>
+<rect x="715.7" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L50 stages.4.4.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="728.5" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L51 stages.4.4.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="741.2" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L52 stages.4.4.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="753.9" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L53 stages.4.4.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="766.6" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L54 stages.4.4.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="779.4" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L55 stages.4.4.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="792.1" y="266.9" width="9.7" height="15.1" rx="1.5" fill="#2a78d6"><title>L56 stages.4.4.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0072, 1-click drop -0.30</title></rect>
+<rect x="804.8" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L57 neck.input_ops.0.0.conv (256x512x1x1): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="817.5" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L58 neck.input_ops.1.0.conv (256x256x1x1): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="830.3" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L59 neck.input_ops.2.0.conv (256x128x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="843.0" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L60 neck.middle.0.spatial_conv.conv (256x256x3x3): 1-cos 0.0000, 1-click drop -0.03</title></rect>
+<rect x="855.7" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L61 neck.middle.0.point_conv.conv (256x256x1x1): 1-cos 0.0000, 1-click drop +0.04</title></rect>
+<rect x="868.4" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L62 neck.middle.1.spatial_conv.conv (256x256x3x3): 1-cos 0.0000, 1-click drop +0.07</title></rect>
+<rect x="881.2" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L63 neck.middle.1.point_conv.conv (256x256x1x1): 1-cos 0.0000, 1-click drop -0.65</title></rect>
+<rect x="893.9" y="282.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L64 neck.middle.2.spatial_conv.conv (256x256x3x3): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="906.6" y="281.3" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L65 neck.middle.2.point_conv.conv (256x256x1x1): 1-cos 0.0003, 1-click drop +0.07</title></rect>
+<rect x="919.3" y="281.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L66 neck.middle.3.spatial_conv.conv (256x256x3x3): 1-cos 0.0001, 1-click drop +0.09</title></rect>
+<rect x="932.1" y="276.3" width="9.7" height="5.7" rx="1.5" fill="#b9b8b2"><title>L67 neck.middle.3.point_conv.conv (256x256x1x1): 1-cos 0.0027, 1-click drop -0.40</title></rect>
+<rect x="944.8" y="281.9" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L68 neck.output_ops.0.0.conv (256x256x1x1): 1-cos 0.0000, 1-click drop +0.04</title></rect>
+<text x="326.1" y="140.2" font-size="11" fill="#0b0b0b" text-anchor="middle">L19</text>
+<text x="529.7" y="167.2" font-size="11" fill="#0b0b0b" text-anchor="middle">L35</text>
+<text x="618.8" y="205.5" font-size="11" fill="#0b0b0b" text-anchor="middle">L42</text>
+<text x="78" y="334" font-size="13" font-weight="600" fill="#0b0b0b">1-click mIoU drop (points)</text>
+<line x1="78" x2="956" y1="512.0" y2="512.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="516.0" font-size="11" fill="#52514e" text-anchor="end">-2</text>
+<line x1="78" x2="956" y1="470.0" y2="470.0" stroke="#52514e" stroke-width="1"/>
+<text x="70" y="474.0" font-size="11" fill="#52514e" text-anchor="end">0</text>
+<line x1="78" x2="956" y1="428.0" y2="428.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="432.0" font-size="11" fill="#52514e" text-anchor="end">2</text>
+<line x1="78" x2="956" y1="386.0" y2="386.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="390.0" font-size="11" fill="#52514e" text-anchor="end">4</text>
+<line x1="78" x2="956" y1="344.0" y2="344.0" stroke="#e4e3de" stroke-width="1"/>
+<text x="70" y="348.0" font-size="11" fill="#52514e" text-anchor="end">6</text>
+<rect x="79.5" y="470.0" width="9.7" height="16.4" rx="1.5" fill="#b9b8b2"><title>L0 stages.0.0.conv (32x3x3x3): 1-cos 0.0004, 1-click drop -0.78</title></rect>
+<rect x="92.2" y="464.5" width="9.7" height="5.5" rx="1.5" fill="#b9b8b2"><title>L1 stages.0.1.conv1.conv (32x32x3x3): 1-cos 0.0008, 1-click drop +0.26</title></rect>
+<rect x="104.9" y="470.0" width="9.7" height="3.8" rx="1.5" fill="#b9b8b2"><title>L2 stages.0.1.conv2.conv (32x32x3x3): 1-cos 0.0001, 1-click drop -0.18</title></rect>
+<rect x="117.7" y="467.3" width="9.7" height="2.7" rx="1.5" fill="#b9b8b2"><title>L3 stages.1.0.spatial_conv.conv (512x32x3x3): 1-cos 0.0002, 1-click drop +0.13</title></rect>
+<rect x="130.4" y="469.4" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L4 stages.1.0.point_conv.conv (64x512x1x1): 1-cos 0.0000, 1-click drop +0.03</title></rect>
+<rect x="143.1" y="470.0" width="9.7" height="14.1" rx="1.5" fill="#b9b8b2"><title>L5 stages.1.1.spatial_conv.conv (256x64x3x3): 1-cos 0.0001, 1-click drop -0.67</title></rect>
+<rect x="155.8" y="468.3" width="9.7" height="1.7" rx="1.5" fill="#b9b8b2"><title>L6 stages.1.1.point_conv.conv (64x256x1x1): 1-cos 0.0000, 1-click drop +0.08</title></rect>
+<rect x="168.6" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L7 stages.2.0.spatial_conv.conv (1024x64x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="181.3" y="467.7" width="9.7" height="2.3" rx="1.5" fill="#b9b8b2"><title>L8 stages.2.0.point_conv.conv (128x1024x1x1): 1-cos 0.0000, 1-click drop +0.11</title></rect>
+<rect x="194.0" y="468.1" width="9.7" height="1.9" rx="1.5" fill="#b9b8b2"><title>L9 stages.2.1.spatial_conv.conv (512x128x3x3): 1-cos 0.0000, 1-click drop +0.09</title></rect>
+<rect x="206.7" y="468.5" width="9.7" height="1.5" rx="1.5" fill="#b9b8b2"><title>L10 stages.2.1.point_conv.conv (128x512x1x1): 1-cos 0.0000, 1-click drop +0.07</title></rect>
+<rect x="219.5" y="469.6" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L11 stages.3.0.inverted_conv.conv (2048x128x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="232.2" y="468.5" width="9.7" height="1.5" rx="1.5" fill="#b9b8b2"><title>L12 stages.3.0.depth_conv.conv (2048x1x3x3): 1-cos 0.0000, 1-click drop +0.07</title></rect>
+<rect x="244.9" y="416.2" width="9.7" height="53.8" rx="1.5" fill="#2a78d6"><title>L13 stages.3.0.point_conv.conv (256x2048x1x1): 1-cos 0.0091, 1-click drop +2.56</title></rect>
+<rect x="257.6" y="467.9" width="9.7" height="2.1" rx="1.5" fill="#b9b8b2"><title>L14 stages.3.1.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop +0.10</title></rect>
+<rect x="270.4" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L15 stages.3.1.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="283.1" y="392.5" width="9.7" height="77.5" rx="1.5" fill="#2a78d6"><title>L16 stages.3.1.point_conv.conv (256x1024x1x1): 1-cos 0.0191, 1-click drop +3.69</title></rect>
+<rect x="295.8" y="468.7" width="9.7" height="1.3" rx="1.5" fill="#b9b8b2"><title>L17 stages.3.2.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop +0.06</title></rect>
+<rect x="308.5" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L18 stages.3.2.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="321.3" y="358.5" width="9.7" height="111.5" rx="1.5" fill="#2a78d6"><title>L19 stages.3.2.point_conv.conv (256x1024x1x1): 1-cos 0.0647, 1-click drop +5.31</title></rect>
+<rect x="334.0" y="469.6" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L20 stages.3.3.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="346.7" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L21 stages.3.3.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="359.4" y="445.6" width="9.7" height="24.4" rx="1.5" fill="#2a78d6"><title>L22 stages.3.3.point_conv.conv (256x1024x1x1): 1-cos 0.0107, 1-click drop +1.16</title></rect>
+<rect x="372.2" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L23 stages.3.4.inverted_conv.conv (1024x256x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="384.9" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L24 stages.3.4.depth_conv.conv (1024x1x3x3): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="397.6" y="446.9" width="9.7" height="23.1" rx="1.5" fill="#2a78d6"><title>L25 stages.3.4.point_conv.conv (256x1024x1x1): 1-cos 0.0190, 1-click drop +1.10</title></rect>
+<rect x="410.3" y="469.6" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L26 stages.4.0.inverted_conv.conv (6144x256x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="423.1" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L27 stages.4.0.depth_conv.conv (6144x1x3x3): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="435.8" y="465.4" width="9.7" height="4.6" rx="1.5" fill="#2a78d6"><title>L28 stages.4.0.point_conv.conv (512x6144x1x1): 1-cos 0.0037, 1-click drop +0.22</title></rect>
+<rect x="448.5" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L29 stages.4.1.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="461.2" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L30 stages.4.1.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="474.0" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L31 stages.4.1.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="486.7" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L32 stages.4.1.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="499.4" y="468.9" width="9.7" height="1.1" rx="1.5" fill="#b9b8b2"><title>L33 stages.4.1.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop +0.05</title></rect>
+<rect x="512.1" y="470.0" width="9.7" height="14.5" rx="1.5" fill="#b9b8b2"><title>L34 stages.4.1.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.69</title></rect>
+<rect x="524.9" y="404.1" width="9.7" height="65.9" rx="1.5" fill="#2a78d6"><title>L35 stages.4.1.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0518, 1-click drop +3.14</title></rect>
+<rect x="537.6" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L36 stages.4.2.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="550.3" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L37 stages.4.2.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="563.0" y="469.4" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L38 stages.4.2.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop +0.03</title></rect>
+<rect x="575.8" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L39 stages.4.2.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="588.5" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L40 stages.4.2.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="601.2" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L41 stages.4.2.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="613.9" y="419.4" width="9.7" height="50.6" rx="1.5" fill="#2a78d6"><title>L42 stages.4.2.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0336, 1-click drop +2.41</title></rect>
+<rect x="626.7" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L43 stages.4.3.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="639.4" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L44 stages.4.3.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="652.1" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L45 stages.4.3.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="664.8" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L46 stages.4.3.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="677.6" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L47 stages.4.3.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="690.3" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L48 stages.4.3.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="703.0" y="470.0" width="9.7" height="21.8" rx="1.5" fill="#2a78d6"><title>L49 stages.4.3.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0191, 1-click drop -1.04</title></rect>
+<rect x="715.7" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L50 stages.4.4.context_module.qkv.conv (1536x512x1x1): 1-cos 0.0000, 1-click drop -0.01</title></rect>
+<rect x="728.5" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L51 stages.4.4.context_module.aggreg.0.0 (1536x1x5x5): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="741.2" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L52 stages.4.4.context_module.aggreg.0.1 (1536x32x1x1): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="753.9" y="469.6" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L53 stages.4.4.context_module.proj.conv (512x1024x1x1): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="766.6" y="469.8" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L54 stages.4.4.local_module.inverted_conv.conv (3072x512x1x1): 1-cos 0.0000, 1-click drop +0.01</title></rect>
+<rect x="779.4" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L55 stages.4.4.local_module.depth_conv.conv (3072x1x3x3): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="792.1" y="470.0" width="9.7" height="6.3" rx="1.5" fill="#2a78d6"><title>L56 stages.4.4.local_module.point_conv.conv (512x3072x1x1): 1-cos 0.0072, 1-click drop -0.30</title></rect>
+<rect x="804.8" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L57 neck.input_ops.0.0.conv (256x512x1x1): 1-cos 0.0000, 1-click drop +0.00</title></rect>
+<rect x="817.5" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L58 neck.input_ops.1.0.conv (256x256x1x1): 1-cos 0.0000, 1-click drop -0.00</title></rect>
+<rect x="830.3" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L59 neck.input_ops.2.0.conv (256x128x1x1): 1-cos 0.0000, 1-click drop -0.02</title></rect>
+<rect x="843.0" y="470.0" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L60 neck.middle.0.spatial_conv.conv (256x256x3x3): 1-cos 0.0000, 1-click drop -0.03</title></rect>
+<rect x="855.7" y="469.2" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L61 neck.middle.0.point_conv.conv (256x256x1x1): 1-cos 0.0000, 1-click drop +0.04</title></rect>
+<rect x="868.4" y="468.5" width="9.7" height="1.5" rx="1.5" fill="#b9b8b2"><title>L62 neck.middle.1.spatial_conv.conv (256x256x3x3): 1-cos 0.0000, 1-click drop +0.07</title></rect>
+<rect x="881.2" y="470.0" width="9.7" height="13.6" rx="1.5" fill="#b9b8b2"><title>L63 neck.middle.1.point_conv.conv (256x256x1x1): 1-cos 0.0000, 1-click drop -0.65</title></rect>
+<rect x="893.9" y="469.6" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L64 neck.middle.2.spatial_conv.conv (256x256x3x3): 1-cos 0.0000, 1-click drop +0.02</title></rect>
+<rect x="906.6" y="468.5" width="9.7" height="1.5" rx="1.5" fill="#b9b8b2"><title>L65 neck.middle.2.point_conv.conv (256x256x1x1): 1-cos 0.0003, 1-click drop +0.07</title></rect>
+<rect x="919.3" y="468.1" width="9.7" height="1.9" rx="1.5" fill="#b9b8b2"><title>L66 neck.middle.3.spatial_conv.conv (256x256x3x3): 1-cos 0.0001, 1-click drop +0.09</title></rect>
+<rect x="932.1" y="470.0" width="9.7" height="8.4" rx="1.5" fill="#b9b8b2"><title>L67 neck.middle.3.point_conv.conv (256x256x1x1): 1-cos 0.0027, 1-click drop -0.40</title></rect>
+<rect x="944.8" y="469.2" width="9.7" height="0.8" rx="1.5" fill="#b9b8b2"><title>L68 neck.output_ops.0.0.conv (256x256x1x1): 1-cos 0.0000, 1-click drop +0.04</title></rect>
+<line x1="79.0" x2="115.2" y1="520" y2="520" stroke="#52514e" stroke-width="2"/>
+<text x="97.1" y="537" font-size="12" fill="#0b0b0b" text-anchor="middle">stage0</text>
+<text x="97.1" y="552" font-size="10.5" fill="#52514e" text-anchor="middle">L0-L2</text>
+<line x1="117.2" x2="166.1" y1="520" y2="520" stroke="#52514e" stroke-width="2"/>
+<text x="141.6" y="537" font-size="12" fill="#0b0b0b" text-anchor="middle">stage1</text>
+<text x="141.6" y="552" font-size="10.5" fill="#52514e" text-anchor="middle">L3-L6</text>
+<line x1="168.1" x2="217.0" y1="520" y2="520" stroke="#52514e" stroke-width="2"/>
+<text x="192.5" y="537" font-size="12" fill="#0b0b0b" text-anchor="middle">stage2</text>
+<text x="192.5" y="552" font-size="10.5" fill="#52514e" text-anchor="middle">L7-L10</text>
+<line x1="219.0" x2="407.8" y1="520" y2="520" stroke="#52514e" stroke-width="2"/>
+<text x="313.4" y="537" font-size="12" fill="#0b0b0b" text-anchor="middle">stage3</text>
+<text x="313.4" y="552" font-size="10.5" fill="#52514e" text-anchor="middle">L11-L25</text>
+<line x1="409.8" x2="802.3" y1="520" y2="520" stroke="#52514e" stroke-width="2"/>
+<text x="606.1" y="537" font-size="12" fill="#0b0b0b" text-anchor="middle">stage4</text>
+<text x="606.1" y="552" font-size="10.5" fill="#52514e" text-anchor="middle">L26-L56</text>
+<line x1="804.3" x2="955.0" y1="520" y2="520" stroke="#52514e" stroke-width="2"/>
+<text x="879.7" y="537" font-size="12" fill="#0b0b0b" text-anchor="middle">neck</text>
+<text x="879.7" y="552" font-size="10.5" fill="#52514e" text-anchor="middle">L57-L68</text>
+<text x="78" y="578" font-size="11" fill="#52514e">Layers in model order (L0 = first conv). mIoU differences under ~0.5 points are within noise on 114 objects; negative = slightly better. Data: layers.csv</text>
+</svg>
