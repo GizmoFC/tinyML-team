@@ -10,7 +10,7 @@ team_sam/          Python library: model loading, COCO splits, click simulation,
   coreml_backend.py  Core ML backend (macOS only), mirrors the iPhone preprocessing
 export/
   export_coreml.py stock L0 -> Core ML (encoder, decoder, optional per-stage sub-models)
-  quantize_coreml.py  any exported encoder -> 8-bit per-channel weight-only (FP16 activations)
+  quantize_coreml.py  any exported encoder -> 8-bit per-channel weights (sensitive layers kept FP16)
 ios/TEAMBench/     Swift sources for the on-device latency benchmark app
 scripts/           setup_assets.sh, make_splits.py, make_bench_images.py
 splits/            frozen train/val/test image ids (DO NOT regenerate after results exist)
@@ -44,7 +44,7 @@ Homebrew: `brew install python@3.12`, then `python3.12 -m venv .venv`.
 | Compute-unit sweep + op placement | **Mac + iPhone** | todo |
 | Per-block-group timing to choose 2 groups to prune | **Mac + iPhone** | todo |
 | First-mask / repeat-prompt p50/p95 on iPhone | **Mac + iPhone** | todo |
-| 8-bit weight-only encoder (stock and any pruned variant) | any | script done: `export/quantize_coreml.py`; accuracy issue, see below |
+| 8-bit weight-only encoder (stock and any pruned variant) | any | done: `export/quantize_coreml.py`, within 0.4 points of FP16 on val (Mac) |
 
 ### 1. Export (about 1 min on CPU)
 
@@ -73,16 +73,33 @@ python export/quantize_coreml.py coreml/L0_encoder_fp16.mlpackage   # -> coreml/
 python export/quantize_coreml.py coreml/*_encoder_fp16.mlpackage    # every exported encoder, stock or pruned
 ```
 
-The script only reads the Core ML model's weights, so stock and pruned encoders get exactly the same
-treatment: int8, linear symmetric, one scale per output channel, tensors under 2,048 values left FP16,
-no calibration data. Quantize only encoders (pair every variant with the stock `L0_decoder_fp16`). It
-prints size on disk and effective bits per weight and appends a row to `results/quantization.jsonl`.
-Stock L0: 58.7 -> 29.7 MB, 16.00 -> 8.07 bits/weight (30.72M weights).
+The script only reads the Core ML model, so stock and pruned encoders get exactly the same treatment:
+int8, linear symmetric, one scale per output channel, tensors under 2,048 values left FP16, no
+calibration data. Quantize only encoders (pair every variant with the stock `L0_decoder_fp16`). It prints
+size on disk and effective bits per weight and appends a row to `results/quantization.jsonl`.
 
-**Known issue (2026-11-30, Mac, CPU_AND_GPU, first 20 val images, 114 objects):** stock FP16 Core ML scores
-1-click 54.9 / box 80.4 mIoU (FP32 PyTorch on the same objects: 55.1 / 80.5), but the 8-bit encoder drops to
-**40.2 / 77.6**. Quantizing only conv layers gives the same result, and the error is spread across all conv
-layers rather than one block. Not yet investigated; needs fixing before 8-bit numbers are reported.
+**Which layers stay FP16.** By default the 1x1 output conv of every block in stages 3 and 4 stays FP16
+(`--keep-fp16 proj3 proj4`, 10 of 69 convs). Quantizing those layers is what breaks 8-bit. A one-layer-
+at-a-time scan of all 69 convs (`results/quant_sensitivity/`) finds these 10, and only these, move the
+encoder output noticeably. Each is followed by a BatchNorm with a large gain (median mostly 14-83x, vs ~2x for
+similar layers that quantize fine), so its 8-bit error enters the main signal path at a large size. It
+happens with FP32 compute too, so it is separate from the FP16 issue. Other choices:
+`--keep-fp16 none` (everything 8-bit, file `*_w8-all`), or any of `stage0..stage4`, `neck`, `proj3`, `proj4`.
+
+Stock L0, Mac, CPU_AND_GPU, first 100 val images (623 objects), mIoU %:
+
+| Encoder | Size | Bits/weight | 1 click | 3 clicks | 5 clicks | Box |
+|---|---|---|---|---|---|---|
+| FP32 PyTorch | — | 32 | 60.2 | 76.3 | 80.7 | 81.0 |
+| FP16 Core ML (baseline) | 58.7 MB | 16.00 | 60.0 | 76.1 | 81.3 | 80.9 |
+| 8-bit, everything (`--keep-fp16 none`) | 29.7 MB | 8.07 | 43.2 | 66.8 | 74.7 | 74.2 |
+| **8-bit, proj3 + proj4 kept FP16 (default)** | **40.2 MB** | **10.93** | **60.4** | **76.2** | **81.0** | **80.9** |
+| 8-bit, stages 3 and 4 kept FP16 | 54.3 MB | 14.79 | 60.4 | 76.3 | 80.9 | 80.9 |
+
+Keeping only the 7 most sensitive of those 10 (stage 3 blocks 1-4, stage 4 blocks 1-3) also held up
+(35.2 MB, 60.1 / 76.1 / 81.3 / 81.1). It was picked from 3 photos; the 20-image scan ranks the same 7
+on top, but it is not the default until checked on more images.
+Pruned encoders keep the same layer positions; `stage4:0.5` goes from 42.0 to 27.3 MB.
 
 ### 2. Desktop Core ML IoU check (Mac)
 
