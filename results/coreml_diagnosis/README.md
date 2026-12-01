@@ -26,6 +26,23 @@ unless noted. PyTorch FP32 scores 60.2 / 76.3 / 80.7 / 81.0 on those photos.
 
 FP16 on CPU + GPU against PyTorch on the same objects: -0.2 / -0.2 / +0.6 / -0.1 points.
 
+### All 500 val photos (3,241 objects), Dec 1
+
+PyTorch FP32 scores 57.9 / 75.9 / 79.6 / 80.0. The change is against PyTorch on the same objects,
+with a 95% interval from resampling photos. Files: `results/*_coreml_val_*.jsonl`.
+
+| Encoder | Compute units | 1 click | 3 clicks | 5 clicks | Box | Change in 1 click |
+|---|---|---|---|---|---|---|
+| FP32 | CPU_AND_GPU | 58.0 | 75.9 | 79.6 | 80.0 | +0.0 (-0.0 to +0.1) |
+| FP16 (baseline) | CPU_AND_GPU | 58.1 | 75.8 | 79.9 | 80.0 | +0.1 (-0.1 to +0.4) |
+| FP16 | CPU_ONLY | 47.9 | 71.0 | 77.8 | 77.2 | -10.1 (-11.2 to -8.9) |
+| FP16 | ALL | 5.7 | 22.5 | 31.8 | 55.1 | -52.3 (-53.7 to -50.8) |
+| FP16 with FP32 output convs in stages 3-4 | CPU_ONLY | 58.0 | 75.8 | 79.6 | 80.0 | +0.1 (-0.1 to +0.4) |
+| FP16 with FP32 output convs in stages 3-4 | CPU_AND_GPU | 58.1 | 75.8 | 79.7 | 80.0 | +0.1 (-0.0 to +0.3) |
+
+The decoder is FP16 in every row except the first, where it is FP32.
+Run with `python scripts/overnight_queue.py --plan fullval` (about 100 minutes).
+
 ## Where FP16 breaks
 
 Each exported part was given PyTorch's exact input. The number is the cosine similarity between its

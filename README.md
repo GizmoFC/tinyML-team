@@ -27,9 +27,8 @@ scripts/setup_assets.sh            # L0 weights + COCO val2017 (~1 GB). Add --tr
 
 Use **torch 2.7** for export: coremltools 9 fails to convert the encoder with newer torch.
 
-Create the venv with **Python 3.11, 3.12 or 3.13**. torch 2.7.0 has no build for Python 3.14, so
-`pip install` fails there with "No matching distribution found for torch==2.7.0". On a Mac with
-Homebrew: `brew install python@3.12`, then `python3.12 -m venv .venv`.
+Heads up: make the venv with Python 3.11, 3.12 or 3.13. On 3.14, pip can't find torch 2.7.0.
+On a Mac: `brew install python@3.12`, then `python3.12 -m venv .venv`.
 
 ## Phase 0 status
 
@@ -39,7 +38,7 @@ Homebrew: `brew install python@3.12`, then `python3.12 -m venv .venv`.
 | Eval script: 1/3/5-click + box IoU by object size | any | done: `team_sam/evaluate.py` |
 | FP32 PyTorch reference on val | any | done: 1-click **57.9**, 3-click 75.9, 5-click 79.6, box 80.0 mIoU (3,241 instances) |
 | FP16 Core ML export (encoder, decoder, per-stage) | any | done: `export/export_coreml.py` |
-| FP16 Core ML IoU on val (desktop check) | **Mac** | todo |
+| FP16 Core ML IoU on val (desktop check) | **Mac** | done: fine on CPU + GPU (1-click 58.1 vs 57.9 in PyTorch), bad on CPU only (47.9) and ALL (5.7). See step 2 |
 | Compute-unit sweep + op placement | **Mac + iPhone** | todo |
 | Per-block-group timing to choose 2 groups to prune | **Mac + iPhone** | todo |
 | First-mask / repeat-prompt p50/p95 on iPhone | **Mac + iPhone** | todo |
@@ -69,10 +68,25 @@ Export notes:
 ```bash
 python -m team_sam.evaluate --split val --backend coreml \
   --encoder coreml/L0_encoder_fp16.mlpackage --decoder coreml/L0_decoder_fp16.mlpackage \
-  --compute-units ALL --out results/fp16_coreml_val.jsonl
+  --compute-units CPU_AND_GPU --out results/fp16_coreml_val_CPU_AND_GPU.jsonl
 ```
 
 Compare with `results/fp32_torch_val.summary.json`. Report the mean IoU change.
+
+What we got on an M-series Mac, all 500 val photos (mIoU %):
+
+| Encoder | Compute units | 1 click | 3 clicks | 5 clicks | Box |
+|---|---|---|---|---|---|
+| PyTorch FP32 | | 57.9 | 75.9 | 79.6 | 80.0 |
+| Core ML FP32 | CPU_AND_GPU | 58.0 | 75.9 | 79.6 | 80.0 |
+| Core ML FP16 (our baseline) | CPU_AND_GPU | 58.1 | 75.8 | 79.9 | 80.0 |
+| Core ML FP16 | CPU_ONLY | 47.9 | 71.0 | 77.8 | 77.2 |
+| Core ML FP16 | ALL | 5.7 | 22.5 | 31.8 | 55.1 |
+| FP16, but FP32 output convs in stages 3-4 (80 MB) | CPU_ONLY | 58.0 | 75.8 | 79.6 | 80.0 |
+
+So run the FP16 encoder on CPU + GPU. On CPU only, or once the Neural Engine gets involved, it loses
+accuracy in encoder stages 3 and 4. The decoder is fine either way. We haven't tried any of this on
+an iPhone yet. The longer story is in `results/coreml_diagnosis/README.md`.
 
 ### 3. Compute units + per-block timing (Mac + iPhone, no code needed)
 
@@ -96,7 +110,8 @@ the 59 MB encoder.
 5. For peak memory, use Instruments (Allocations / VM Tracker) on a fresh launch through the
    first mask.
 
-Pick the compute-unit setting with the lowest **p95 first_mask** for all later comparisons.
+Pick the compute-unit setting with the lowest **p95 first_mask** for all later comparisons, but only
+out of the ones that pass the accuracy check in step 2. Fast with wrong masks doesn't count.
 
 ## Results so far
 

@@ -13,6 +13,7 @@ Usage (macOS, from the repo root, with the venv active). caffeinate keeps the Ma
   caffeinate -ims python scripts/overnight_queue.py 2>&1 | tee data/overnight.log
   python scripts/overnight_queue.py --list        # only print the plan
   python scripts/overnight_queue.py --plan followup 2>&1 | tee data/followup.log   # the 20-minute follow-up
+  caffeinate -ims python scripts/overnight_queue.py --plan fullval 2>&1 | tee data/fullval.log   # all 500 photos
 """
 
 from __future__ import annotations
@@ -86,7 +87,28 @@ def followup_steps():
             score(rel, d16, "ALL", f"variant_{name}_ALL", 50), 40
 
 
-PLANS = {"night": steps, "followup": followup_steps}
+def fullval_steps():
+    """About 1.5 hours: accuracy on all 500 val photos (3,241 objects) for the baseline and the
+    alternatives, written to results/ as the numbers to report. Uses only team_sam.evaluate."""
+    e16, e32 = "coreml/L0_encoder_fp16.mlpackage", "coreml/L0_encoder_fp32.mlpackage"
+    d16, d32 = "coreml/L0_decoder_fp16.mlpackage", "coreml/L0_decoder_fp32.mlpackage"
+    mixed = "coreml/variants/L0_encoder_fp32_proj34.mlpackage"  # FP16 except the 1x1 output convs of stages 3-4
+
+    def full(encoder: str, decoder: str, units: str, name: str) -> list[str]:
+        return [PY, "-m", "team_sam.evaluate", "--split", "val", "--backend", "coreml",
+                "--encoder", encoder, "--decoder", decoder, "--compute-units", units,
+                "--out", f"results/{name}_coreml_val_{units}.jsonl"]
+
+    yield "baseline, all 500 photos: FP16 on CPU + GPU", full(e16, d16, "CPU_AND_GPU", "fp16"), 60
+    yield "conversion check, all 500 photos: FP32 on CPU + GPU", full(e32, d32, "CPU_AND_GPU", "fp32"), 60
+    yield "FP16 on CPU only, all 500 photos", full(e16, d16, "CPU_ONLY", "fp16"), 60
+    yield "FP16 with all chips allowed, all 500 photos", full(e16, d16, "ALL", "fp16"), 60
+    if (REPO / mixed).exists():
+        yield "mixed FP16/FP32 encoder on CPU only, all 500 photos", full(mixed, d16, "CPU_ONLY", "fp16_proj34fp32"), 60
+        yield "mixed FP16/FP32 encoder on CPU + GPU, all 500 photos", full(mixed, d16, "CPU_AND_GPU", "fp16_proj34fp32"), 60
+
+
+PLANS = {"night": steps, "followup": followup_steps, "fullval": fullval_steps}
 
 
 def main() -> None:
