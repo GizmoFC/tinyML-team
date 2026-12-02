@@ -84,11 +84,17 @@ def main() -> None:
                     help="after each cut, recompute BatchNorm averages in the cut blocks on N val photos (e.g. 64)")
     ap.add_argument("--importance", choices=["weight", "activation"], default="weight",
                     help="weight = Lab 2 rule (weight size). activation = weight size x value size on photos")
+    ap.add_argument("--bias-correct", action="store_true",
+                    help="after each cut, add back the average of the removed channels (team_sam/prune.py _correct_bias)")
+    ap.add_argument("--bn-recal-scope", choices=["block", "output"], default="block",
+                    help="with --bn-recal: re-measure every BatchNorm in the cut blocks, or only the one after the reader layer")
     args = ap.parse_args()
     if args.out is None:  # keep the two importance rules in separate folders
         args.out = REPO / "results" / ("sensitivity" if args.importance == "weight" else "sensitivity_activation")
+        if args.bias_correct:
+            args.out = args.out.with_name(args.out.name + "_biascorr")
         if args.bn_recal:
-            args.out = args.out.with_name(args.out.name + "_bnrecal")
+            args.out = args.out.with_name(args.out.name + "_bnrecal" + ("_out" if args.bn_recal_scope == "output" else ""))
 
     #if Colab disconnected, reload finished runs and skip them 
 
@@ -105,11 +111,11 @@ def main() -> None:
     items = load_eval_set(args.limit)
     # Load the real model once. Each run below works on a copy of it, so the original stays untouched.
     base = load_sam(weights=args.weights, device="cpu")
-    if args.importance == "activation":
+    if args.importance == "activation" or args.bias_correct:
         # Measure channel values on 16 val photos that are NOT among the scored ones
         extra = load_eval_set(min(args.limit + 16, len(load_splits()["val"])))[args.limit:]
         calib = [base.transform(rgb) for _, rgb, _ in (extra or items[:16])]  # all 500 scored -> reuse 16
-        calibrate(base, calib)
+        calibrate(base, calib, use_for_importance=args.importance == "activation")
     base_params = count_params(base.image_encoder)
     base_macs = encoder_macs(base)
 
@@ -128,12 +134,12 @@ def main() -> None:
         t0 = time.time()
         sam = copy.deepcopy(base)  # fresh copy of the full model
         if group != "none":
-            prune_group(sam, group, ratio)  # cut only this part
+            prune_group(sam, group, ratio, bias_correct=args.bias_correct)  # cut only this part
         params = count_params(sam.image_encoder)
         macs = encoder_macs(sam)
         sam = sam.to(args.device).eval()
         if group != "none" and args.bn_recal:
-            recalibrate_bn(sam, bn_photos, [group])  # fix stale BatchNorm averages after the cut
+            recalibrate_bn(sam, bn_photos, [group], scope=args.bn_recal_scope)  # fix stale BatchNorm averages after the cut
         res = evaluate(sam, items)  # score the cut model
         row = {
             "group": group,
