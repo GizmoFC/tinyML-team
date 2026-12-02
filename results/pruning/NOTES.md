@@ -48,6 +48,30 @@ The training setup, not the cut, is the problem.
 ## Best result so far
 **neck 25%, activation rule, no retraining:** 7.7% fewer MACs, -5.8 1-click, -1.5 box.
 
+## 4. Bias correction works (Dec 2, Colab CPU, first 30 val images, 1-click / box drop)
+
+Activation rule + `--bias-correct`, no retraining. Unpruned on these 30 images: 57.7 / 76.0 / 79.4 / 81.6.
+Results in `results/quick_cpu/`. With 30 images, differences under ~1 point are noise.
+
+| cut | before (100 images, table 1-2) | with bias correction | size MB | MACs saved |
+|---|---|---|---|---|
+| stage3.1 25% | 51.5 / 25.3 | **0.5 / 0.1** | 58.4 | 0.4% |
+| stage3.2 25% | 53.9 / 25.2 | **0.3 / 0.2** | 58.4 | 0.4% |
+| stage3.4 25% | 53.8 / 24.8 | **-0.2 / -0.1** | 58.4 | 0.4% |
+| stage4.1 25% | 48.2 / 23.0 | **-0.1 / 0.1** | 57.1 | 0.6% |
+| stage3 25% | 52.1 / 24.5 | 9.1 / 2.0 | 57.2 | 2.7% |
+| stage3 50% | 51.3 / 25.1 | 15.1 / 8.0 | 55.8 | 5.5% |
+| **stage4 25%** | 50.3 / 22.9 | **0.7 / 0.3** | **50.3** | 4.1% |
+| stage4 50% | 51.6 / 24.6 | 10.6 / 1.6 | 41.9 | 8.2% |
+| neck 25% | 5.8 / 1.5 | 3.4 / 1.0 | 57.4 | 7.7% |
+| neck 50% | 19.3 / 17.0 | 16.7 / 3.2 | 56.1 | 15.4% |
+
+- The ~50-point collapse in stages 3-4 was the missing average, not lost information: single fragile blocks now
+  lose nothing.
+- **stage4 25% meets the 1-point target with no retraining** (-14% weights).
+- Cutting all 5 blocks of stage 3 still loses 9-15 points: each block's correction is measured on the uncut
+  model, so the errors of earlier cut blocks pile up. The neck barely improves: its loss is real, not a shift.
+
 ## Next (Dec 2)
 
 **Why a 25% cut of one block can cost 50 points.** Every cut block ends in a 1x1 conv (the reader) followed by
