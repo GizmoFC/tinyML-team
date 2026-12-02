@@ -1,0 +1,3 @@
+encoder,compute_units,reference,cosine_mean,cosine_min,mask_iou_mean,mask_iou_min,file
+L0_encoder_fp16,cpuAndGPU,cpuAndGPU,1.0,1.0,1.0,1.0,bench_L0_encoder_fp16_2026-12-02T18-55-44Z.csv
+L0_encoder_w8,cpuAndGPU,cpuAndGPU,1.0,1.0,1.0,1.0,bench_L0_encoder_w8_2026-12-02T19-06-27Z.csv
