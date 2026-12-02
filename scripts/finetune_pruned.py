@@ -16,6 +16,7 @@ Technical Details:
 
 Usage (Colab GPU, after `scripts/setup_assets.sh --train`):
   python scripts/finetune_pruned.py --prune stage4:0.5 neck:0.25 --epochs 5
+  python scripts/finetune_pruned.py --prune neck:0.5 --importance activation --bias-correct --epochs 3
 
 Outputs (results/finetune/<name>/): model.pt (load with team_sam.prune.load_pruned),
   train_log.jsonl (loss per epoch) and results.json (scores before/after retraining).
@@ -45,7 +46,7 @@ sys.path.insert(0, str(REPO / "scripts"))  # so the scan script next to this one
 
 from team_sam.data import COCO_ROOT, load_splits
 from team_sam.model import load_sam
-from team_sam.prune import apply_spec, calibrate, count_params, encoder_macs, parse_spec, recalibrate_bn
+from team_sam.prune import apply_spec, calibrate, count_params, encoder_macs, group_blocks, parse_spec, recalibrate_bn
 
 from sensitivity_scan import evaluate, load_eval_set  # same scoring as the scan
 
@@ -103,7 +104,7 @@ def main() -> None:
     ap.add_argument("--prune", nargs="+", required=True, help="parts to cut, e.g. stage4:0.5 neck:0.25")
     ap.add_argument("--epochs", type=int, default=5)
     ap.add_argument("--batch-size", type=int, default=8)
-    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--lr", type=float, default=1e-5, help="1e-4 made the neck worse (results/pruning/NOTES.md)")
     ap.add_argument("--limit-train", type=int, default=None, help="use only the first N training photos")
     ap.add_argument("--eval-limit", type=int, default=100, help="val photos for scoring (same as the scan)")
     ap.add_argument("--skip-eval-before", action="store_true", help="skip scoring the cut model before retraining")
@@ -112,6 +113,12 @@ def main() -> None:
                     help="how to pick channels to cut (see team_sam/prune.py calibrate)")
     ap.add_argument("--bn-recal", type=int, default=0,
                     help="after cutting, recompute BatchNorm averages in the cut blocks on N training photos (e.g. 64)")
+    ap.add_argument("--bn-recal-scope", choices=["block", "output"], default="output",
+                    help="with --bn-recal: every BatchNorm in the cut blocks, or only the one after the reader layer")
+    ap.add_argument("--bias-correct", action="store_true",
+                    help="after cutting, add back the average of the removed channels (no training needed)")
+    ap.add_argument("--train-scope", choices=["encoder", "cut"], default="cut",
+                    help="encoder = train the whole encoder. cut = train only the cut blocks, the rest stays exactly as it was")
     ap.add_argument("--amp", action="store_true", help="half precision (faster, but overflowed to nan on a T4)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
@@ -122,8 +129,11 @@ def main() -> None:
     name = "_".join(f"{g}-{int(round(r * 100))}" for g, r in spec.items())  # e.g. stage4-50_neck-25
     if args.importance == "activation":
         name += "_act"
+    if args.bias_correct:
+        name += "_bc"
     if args.bn_recal:
-        name += "_bn"
+        name += "_bn" + ("out" if args.bn_recal_scope == "output" else "")
+    name += f"_{args.train_scope}_lr{args.lr:g}"
     out = args.out / name
     out.mkdir(parents=True, exist_ok=True)
     dev = args.device
@@ -132,11 +142,12 @@ def main() -> None:
     # Teacher = original model. Student = a copy with the chosen parts cut.
     teacher = load_sam(weights=args.weights, device="cpu")
     student = copy.deepcopy(teacher)
-    if args.importance == "activation":
+    if args.importance == "activation" or args.bias_correct:
         # Measure channel values on 16 training photos before cutting
         paths = train_paths(args.limit_train)[:16]
-        calibrate(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in paths], list(spec))
-    apply_spec(student, spec)
+        calibrate(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in paths],
+                  list(spec), use_for_importance=args.importance == "activation")
+    apply_spec(student, spec, bias_correct=args.bias_correct)
     info = {
         "spec": spec,
         "encoder_fp16_MB": count_params(student.image_encoder) * 2 / 2**20,
@@ -150,7 +161,8 @@ def main() -> None:
     if args.bn_recal:
         # Fix stale BatchNorm averages in the cut blocks before scoring and retraining
         bn_paths = train_paths(args.limit_train)[: args.bn_recal]
-        recalibrate_bn(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in bn_paths], list(spec))
+        recalibrate_bn(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in bn_paths],
+                       list(spec), scope=args.bn_recal_scope)
     for p in teacher.parameters():
         p.requires_grad_(False)
 
@@ -164,7 +176,12 @@ def main() -> None:
     # Training setup: only the encoder learns. The decoder stays frozen.
     for p in student.parameters():
         p.requires_grad_(False)
-    params = [p for p in student.image_encoder.parameters()]
+    if args.train_scope == "cut":
+        # Only the cut blocks learn. Everything else keeps the original weights.
+        params = [p for g in spec for b in group_blocks(student, g) for p in b.parameters()]
+    else:
+        params = [p for p in student.image_encoder.parameters()]
+    print(f"training {sum(p.numel() for p in params) / 1e6:.2f}M weights ({args.train_scope})", flush=True)
     for p in params:
         p.requires_grad_(True)
     loader = torch.utils.data.DataLoader(

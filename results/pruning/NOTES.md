@@ -48,8 +48,40 @@ The training setup, not the cut, is the problem.
 ## Best result so far
 **neck 25%, activation rule, no retraining:** 7.7% fewer MACs, -5.8 1-click, -1.5 box.
 
-## Next
-1. Retraining changes: lower learning rate (1e-5), train only the cut blocks, and recompute BatchNorm stats after
-   the cut (`--bn-recal`, Issa's suggestion: BatchNorm in stages 3-4 scales by up to ~320x). Test on neck 50%.
-2. Combine the safe parts: neck + stage4.0 + stage4.4.
-3. iPhone timing per stage, to check that fewer MACs means faster on the phone.
+## Next (Dec 2)
+
+**Why a 25% cut of one block can cost 50 points.** Every cut block ends in a 1x1 conv (the reader) followed by
+a BatchNorm, with no activation in between. The hidden channels come out of an activation function, so their
+values are mostly positive and their average is not zero. Cutting channels removes their share of the reader's
+sum, but the BatchNorm still subtracts a stored average that includes it. In stages 3-4 that BatchNorm multiplies
+by up to ~320x, so the missing average becomes a large, constant error on the main signal path.
+
+**Fix 1: bias correction (`--bias-correct`, no training).** Measure each hidden channel's average on 16 photos,
+and lower the BatchNorm's stored average by exactly what the removed channels contributed on average. Tested on
+random weights: the shift in the BatchNorm output average goes from 0.26-0.61 to ~1e-7, and ratio 0 changes nothing.
+Real accuracy still to be measured.
+
+**Fix 2: BatchNorm recalibration, output only (`--bn-recal 64 --bn-recal-scope output`).** Re-measures only the
+BatchNorm after the reader. The old version re-measured every BatchNorm in the block, including ones whose input
+the cut does not change.
+
+**Fix 3: retraining defaults.** Now lr 1e-5 and only the cut blocks train (`--train-scope cut`). Use
+`--train-scope encoder --lr 1e-4` for the old setup.
+
+Runs, in order (Colab, ~2 min per scored model on 100 images):
+
+```bash
+# A. Per-block, 25%, activation rule + bias correction (~25 min). Compare with table 2 above.
+python scripts/sensitivity_scan.py --importance activation --bias-correct --ratios 0.25 \
+  --groups stage3.0 stage3.1 stage3.2 stage3.3 stage3.4 stage4.0 stage4.1 stage4.2 stage4.3 stage4.4
+# B. Whole parts with bias correction (~20 min). Compare with table 1 and results/sensitivity/.
+python scripts/sensitivity_scan.py --importance activation --bias-correct --groups stage3 stage4 neck --ratios 0.125 0.25 0.5
+# C. Same as A, plus output-only BatchNorm recalibration (~25 min). Only if A still shows big drops.
+python scripts/sensitivity_scan.py --importance activation --bias-correct --bn-recal 64 --bn-recal-scope output \
+  --ratios 0.25 --groups stage3.1 stage3.2 stage3.4 stage4.1
+# D. Best combination from A-B, then short retraining of the cut blocks only.
+python scripts/finetune_pruned.py --prune neck:0.25 stage4.0:0.5 stage4.4:0.5 --importance activation --bias-correct --epochs 3
+```
+
+Target from the proposal: at most a 1 point mIoU drop. Then: iPhone timing per stage, to check that fewer MACs
+means faster on the phone.

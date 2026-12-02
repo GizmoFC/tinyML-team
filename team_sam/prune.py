@@ -105,8 +105,33 @@ def _slice_in(layer, idx: torch.Tensor) -> None:
 
 
 @torch.no_grad()
-def prune_block(block, ratio: float) -> tuple[int, int]:
-    """Cut `ratio` (e.g. 0.5 = half) of one block's hidden channels. Returns (before, after) counts."""
+def _correct_bias(cons, removed: torch.Tensor, mean: torch.Tensor) -> None:
+    """Bias correction: give back the AVERAGE of what the removed channels used to add.
+
+    The reader layer (cons) sums over hidden channels: out = sum_c W[:, c] * x_c. Removing channels
+    drops their share. Their share has a non-zero average (hidden values come out of an activation
+    function, so they are mostly positive), and the BatchNorm right after cons subtracts a stored
+    average that still includes it. In stages 3-4 that BatchNorm then multiplies by up to ~320x, so
+    the missing average turns into a large error. Fix: lower the stored average by the same amount.
+    In expectation the block's output is then unchanged. Only the photo-to-photo variation of the
+    removed channels is lost.
+    mean: average value of every hidden channel on calibration photos (from calibrate()).
+    """
+    w = cons.conv.weight.detach().float()[:, removed]  # out x removed x kh x kw
+    delta = (w.sum(dim=(2, 3)) @ mean[removed].to(w.device).float())  # average share lost, per output
+    bn = cons.norm
+    if isinstance(bn, nn.BatchNorm2d):
+        bn.running_mean -= delta.to(bn.running_mean.dtype)
+    elif cons.conv.bias is not None:
+        cons.conv.bias += delta.to(cons.conv.bias.dtype)
+    else:
+        cons.conv.bias = nn.Parameter(delta.to(cons.conv.weight.dtype))
+
+
+@torch.no_grad()
+def prune_block(block, ratio: float, bias_correct: bool = False) -> tuple[int, int]:
+    """Cut `ratio` (e.g. 0.5 = half) of one block's hidden channels. Returns (before, after) counts.
+    bias_correct: also compensate the average of the removed channels (needs calibrate() first)."""
     prod, dw, cons = _mid_convs(block)
     mid = prod.conv.out_channels
     keep = _keep_count(mid, ratio)
@@ -121,7 +146,13 @@ def prune_block(block, ratio: float) -> tuple[int, int]:
     if act is not None:
         importance = importance * act.to(importance.device)
     # Pick the `keep` most important channels (sorted back into their original order).
-    idx = torch.argsort(importance, descending=True)[:keep].sort().values.to(prod.conv.weight.device)
+    order = torch.argsort(importance, descending=True)
+    idx = order[:keep].sort().values.to(prod.conv.weight.device)
+    if bias_correct:
+        mean = getattr(block, "_act_mean", None)
+        if mean is None:
+            raise RuntimeError("bias_correct needs calibrate() to run on this block first")
+        _correct_bias(cons, order[keep:].sort().values, mean)  # must run before the reader is sliced
     _slice_out(prod, idx)  # the producer makes fewer channels
     if dw is not None:
         _slice_out(dw, idx, depthwise=True)  # the middle depthwise layer handles fewer channels
@@ -129,9 +160,9 @@ def prune_block(block, ratio: float) -> tuple[int, int]:
     return mid, keep
 
 
-def prune_group(sam, group: str, ratio: float) -> list[tuple[int, int]]:
+def prune_group(sam, group: str, ratio: float, bias_correct: bool = False) -> list[tuple[int, int]]:
     """Cut the same ratio from every block in one part. Changes the model in place."""
-    return [prune_block(b, ratio) for b in group_blocks(sam, group)]
+    return [prune_block(b, ratio, bias_correct) for b in group_blocks(sam, group)]
 
 
 def count_params(module: nn.Module) -> int:
@@ -159,10 +190,10 @@ def parse_spec(items: list[str]) -> dict[str, float]:
     return spec
 
 
-def apply_spec(sam, spec: dict[str, float]):
+def apply_spec(sam, spec: dict[str, float], bias_correct: bool = False):
     """Cut several parts at once, e.g. {"stage4": 0.5, "neck": 0.25}. Changes the model in place."""
     for group, ratio in spec.items():
-        prune_group(sam, group, ratio)
+        prune_group(sam, group, ratio, bias_correct)
     return sam
 
 
@@ -178,13 +209,15 @@ def load_pruned(path, device="cpu"):
 
 
 @torch.no_grad()
-def calibrate(sam, inputs, groups=GROUPS) -> None:
-    """Activation-aware importance: run a few photos through the encoder and record, for every
-    hidden channel, how big its values typically are (RMS). prune_block then uses
-    weight size x value size instead of weight size alone.
+def calibrate(sam, inputs, groups=GROUPS, use_for_importance: bool = True) -> None:
+    """Run a few photos through the encoder and record, for every hidden channel, how big its
+    values typically are (RMS) and their average (mean).
+    use_for_importance=True: prune_block ranks channels by weight size x RMS (activation rule).
+    use_for_importance=False: only the averages are stored, for bias correction with the weight rule.
     inputs: list of preprocessed photos (3 x 512 x 512 tensors, from sam.transform)."""
     blocks = [b for g in groups for b in group_blocks(sam, g)]
     sums = {b: 0.0 for b in blocks}
+    firsts = {b: 0.0 for b in blocks}
     counts = {b: 0 for b in blocks}
     hooks = []
     for b in blocks:
@@ -195,6 +228,7 @@ def calibrate(sam, inputs, groups=GROUPS) -> None:
         def hook(module, inp, out, b=b):
             x = inp[0].detach().float()
             sums[b] = sums[b] + x.pow(2).sum(dim=(0, 2, 3))
+            firsts[b] = firsts[b] + x.sum(dim=(0, 2, 3))
             counts[b] += x.shape[0] * x.shape[2] * x.shape[3]
 
         hooks.append(cons.register_forward_hook(hook))
@@ -205,11 +239,13 @@ def calibrate(sam, inputs, groups=GROUPS) -> None:
     for h in hooks:
         h.remove()
     for b in blocks:
-        b._act_rms = (sums[b] / counts[b]).sqrt().cpu()  # stored on the block, used by prune_block
+        b._act_mean = (firsts[b] / counts[b]).cpu()  # used by bias correction
+        if use_for_importance:
+            b._act_rms = (sums[b] / counts[b]).sqrt().cpu()  # stored on the block, used by prune_block
 
 
 @torch.no_grad()
-def recalibrate_bn(sam, inputs, groups, batch_size: int = 8) -> None:
+def recalibrate_bn(sam, inputs, groups, batch_size: int = 8, scope: str = "block") -> None:
     """Recompute BatchNorm's stored averages inside the cut blocks, right after cutting.
 
     Why: BatchNorm remembers the average and spread of its input from training. After a cut, its
@@ -217,8 +253,17 @@ def recalibrate_bn(sam, inputs, groups, batch_size: int = 8) -> None:
     (found by Issa), so stale numbers blow small errors up. Re-measuring them on real photos fixes that.
     Only BatchNorm layers inside the cut blocks are touched. The rest of the model stays exactly the same.
     inputs: list of preprocessed photos (3 x 512 x 512 tensors, from sam.transform).
+    scope="block": every BatchNorm in the cut blocks. scope="output": only the BatchNorm right after
+    each block's reader layer, the one whose input the cut changes. The BatchNorms of the producer
+    and depthwise layers see the same input as before the cut (for the first cut block exactly),
+    so re-measuring them on a few COCO photos only adds noise.
     """
-    bns = [m for g in groups for b in group_blocks(sam, g) for m in b.modules() if isinstance(m, nn.BatchNorm2d)]
+    if scope == "output":
+        bns = [n for g in groups for b in group_blocks(sam, g) if isinstance(n := _mid_convs(b)[2].norm, nn.BatchNorm2d)]
+    elif scope == "block":
+        bns = [m for g in groups for b in group_blocks(sam, g) for m in b.modules() if isinstance(m, nn.BatchNorm2d)]
+    else:
+        raise ValueError(f"scope must be 'block' or 'output', got {scope!r}")
     if not bns or not inputs:
         return
     momentum = [m.momentum for m in bns]
