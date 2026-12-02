@@ -72,6 +72,28 @@ Results in `results/quick_cpu/`. With 30 images, differences under ~1 point are 
 - Cutting all 5 blocks of stage 3 still loses 9-15 points: each block's correction is measured on the uncut
   model, so the errors of earlier cut blocks pile up. The neck barely improves: its loss is real, not a shift.
 
+## 5. Least-squares reconstruction (Dec 2, Colab CPU, same 30 images, drop 1 / 3 / 5-click / box)
+
+`--reconstruct` (64 calibration photos), activation rule, no retraining. Results in `results/quick_cpu_recon/`.
+
+| cut | bias correction only | **reconstruction** | size MB | MACs saved |
+|---|---|---|---|---|
+| stage3 25% | 9.1 / 4.1 / 0.3 / 2.0 | **0.4 / -0.8 / -0.9 / 0.2** | 57.2 | 2.7% |
+| stage3 50% | 15.1 / 8.6 / 4.6 / 8.0 | 4.9 / 2.9 / 2.2 / 0.3 | 55.8 | 5.5% |
+| stage4 25% | 0.7 / -2.4 / -1.6 / 0.3 | **0.8 / -0.8 / -0.3 / 0.6** | 50.3 | 4.1% |
+| stage4 50% | 10.6 / 5.0 / 1.6 / 1.6 | **0.1 / -1.2 / -1.6 / 0.7** | **41.9** | 8.2% |
+| neck 25% | 3.4 / 2.8 / 0.9 / 1.0 | 3.1 / 1.1 / -0.6 / 0.7 | 57.4 | 7.7% |
+| neck 50% | 16.7 / 9.7 / 4.5 / 3.2 | 3.9 / 3.1 / 1.2 / 1.9 | 56.1 | 15.4% |
+
+Sequential + reconstruction on stage 3 (`results/quick_cpu_recon_seq/`): 25% 0.7 / -0.2 / -1.2 / 0.2, 50% 5.0 / 1.0 / 1.0 / 0.3,
+the same as reconstruction alone, so `--sequential` is not needed.
+
+- **stage4 50% now meets the 1-point target with no retraining: -28.5% weights (58.6 -> 41.9 MB FP16).**
+- The 10 reader convs that reconstruction changes in stages 3-4 are exactly the 10 layers `quantize_coreml.py` keeps
+  FP16 (`proj3 proj4`), so 8-bit leaves them untouched. Aleezay measured stage4:0.5 + 8-bit at 27.3 MB (vs 58.7).
+- MACs drop less than size: stage 4 runs at 16x16, so it holds most of the weights but little of the compute. Only
+  the iPhone timing can say how much faster it is.
+
 ## Next (Dec 2)
 
 **Why a 25% cut of one block can cost 50 points.** Every cut block ends in a 1x1 conv (the reader) followed by
