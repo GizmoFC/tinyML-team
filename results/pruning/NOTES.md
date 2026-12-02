@@ -92,20 +92,31 @@ the cut does not change.
 **Fix 3: retraining defaults.** Now lr 1e-5 and only the cut blocks train (`--train-scope cut`). Use
 `--train-scope encoder --lr 1e-4` for the old setup.
 
-Runs, in order (Colab, ~2 min per scored model on 100 images):
+**Fix 4: sequential cutting (`--sequential`).** Cuts blocks one at a time in model order and measures each block
+after the earlier cuts, so its correction also absorbs their error. For whole stages (the stage 3 pile-up).
+
+**Fix 5: least-squares reconstruction (`--reconstruct`, no training).** Bias correction only gives back the removed
+channels' average. Reconstruction refits the reader's weights on the kept channels so they also stand in for the
+removed channels' photo-to-photo variation (closed form, seconds). Includes the bias correction. Uses 64 calibration
+photos by default: with 16, stage 4 (3,072 channels, 16x16 pixels) overfits. On random weights with 64 photos it
+matches bias correction on stage 4 and beats it on stage 3 and the neck (held-out photos).
+
+New options: `--combos stage4:0.25,stage3:0.25` scores several cuts together in one run, and `--save` writes each cut
+model to `<out>/models/<name>.pt`, which `export/export_coreml.py --pruned` converts for the iPhone.
+
+Runs (Colab CPU works, ~1.5 min per scored model on 30 images, ~5 min on 100):
 
 ```bash
-# A. Per-block, 25%, activation rule + bias correction (~25 min). Compare with table 2 above.
-python scripts/sensitivity_scan.py --importance activation --bias-correct --ratios 0.25 \
-  --groups stage3.0 stage3.1 stage3.2 stage3.3 stage3.4 stage4.0 stage4.1 stage4.2 stage4.3 stage4.4
-# B. Whole parts with bias correction (~20 min). Compare with table 1 and results/sensitivity/.
-python scripts/sensitivity_scan.py --importance activation --bias-correct --groups stage3 stage4 neck --ratios 0.125 0.25 0.5
-# C. Same as A, plus output-only BatchNorm recalibration (~25 min). Only if A still shows big drops.
-python scripts/sensitivity_scan.py --importance activation --bias-correct --bn-recal 64 --bn-recal-scope output \
-  --ratios 0.25 --groups stage3.1 stage3.2 stage3.4 stage4.1
-# D. Best combination from A-B, then short retraining of the cut blocks only.
-python scripts/finetune_pruned.py --prune neck:0.25 stage4.0:0.5 stage4.4:0.5 --importance activation --bias-correct --epochs 3
+# E. Reconstruction on the parts that still lose points (~12 min)
+python scripts/sensitivity_scan.py --limit 30 --importance activation --reconstruct \
+  --groups stage3 stage4 neck --ratios 0.25 0.5 --out results/quick_cpu_recon
+# F. Sequential + reconstruction on stage 3 (the pile-up) (~8 min)
+python scripts/sensitivity_scan.py --limit 30 --importance activation --reconstruct --sequential \
+  --groups stage3 --ratios 0.25 0.5 --out results/quick_cpu_recon_seq
+# G. Final: the best combination from E-F, on 100 images, saved for export (~5 min per combo)
+python scripts/sensitivity_scan.py --limit 100 --importance activation --reconstruct [--sequential] \
+  --combos <best combos> --save --out results/final_pruning
 ```
 
-Target from the proposal: at most a 1 point mIoU drop. Then: iPhone timing per stage, to check that fewer MACs
-means faster on the phone.
+Target from the proposal: at most a 1 point mIoU drop. Retraining (`finetune_pruned.py`, same new options) only if
+G misses the target and a GPU is available. Then: export the saved model, 8-bit it, and time it on the iPhone.

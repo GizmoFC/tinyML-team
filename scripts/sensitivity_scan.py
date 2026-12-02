@@ -35,7 +35,8 @@ sys.path.insert(0, str(REPO))
 from team_sam.data import eligible_instances, image_path, load_coco, load_splits 
 from team_sam.evaluate import TorchSegmenter, box_iou, click_ious 
 from team_sam.model import EfficientViTSamPredictor, load_sam 
-from team_sam.prune import GROUPS, calibrate, count_params, encoder_macs, prune_group, recalibrate_bn  
+from team_sam.prune import (GROUPS, apply_spec, calibrate, count_params, encoder_macs, parse_spec, prune_group,
+                            prune_sequential, recalibrate_bn)
 
 METRICS = ("iou@1", "iou@3", "iou@5", "iou_box")
 
@@ -75,7 +76,9 @@ def evaluate(sam, items) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=100, help="number of val images (500 = full val)")
-    ap.add_argument("--groups", nargs="+", default=GROUPS)
+    ap.add_argument("--groups", nargs="+", default=None, help="parts to scan one at a time (default: all 6)")
+    ap.add_argument("--combos", nargs="+", default=[],
+                    help="cut several parts in one run, e.g. stage4:0.25,stage3:0.25 (one run per combo)")
     ap.add_argument("--ratios", nargs="+", type=float, default=[0.25, 0.5, 0.75])
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--weights", default=None)
@@ -86,13 +89,34 @@ def main() -> None:
                     help="weight = Lab 2 rule (weight size). activation = weight size x value size on photos")
     ap.add_argument("--bias-correct", action="store_true",
                     help="after each cut, add back the average of the removed channels (team_sam/prune.py _correct_bias)")
+    ap.add_argument("--reconstruct", action="store_true",
+                    help="refit each cut block's reader on the kept channels by least squares (includes --bias-correct)")
+    ap.add_argument("--calib-photos", type=int, default=None,
+                    help="val photos (not among the scored ones) used to measure channels. 64 recommended with --reconstruct")
+    ap.add_argument("--sequential", action="store_true",
+                    help="cut blocks one at a time, measuring each after the earlier cuts (team_sam/prune.py prune_sequential)")
+    ap.add_argument("--save", action="store_true",
+                    help="also save each cut model as <out>/models/<name>.pt (load with team_sam.prune.load_pruned, "
+                         "export with export/export_coreml.py --pruned)")
     ap.add_argument("--bn-recal-scope", choices=["block", "output"], default="block",
                     help="with --bn-recal: re-measure every BatchNorm in the cut blocks, or only the one after the reader layer")
     args = ap.parse_args()
+    if args.groups is None:
+        args.groups = [] if args.combos else GROUPS
+    if args.reconstruct:
+        args.bias_correct = True
+    if args.calib_photos is None:
+        args.calib_photos = 64 if args.reconstruct else 16  # reconstruction needs more samples (stage 4: 3072 channels)
+    if args.sequential and not (args.bias_correct or args.importance == "activation"):
+        ap.error("--sequential only changes something with --bias-correct or --importance activation")
     if args.out is None:  # keep the two importance rules in separate folders
         args.out = REPO / "results" / ("sensitivity" if args.importance == "weight" else "sensitivity_activation")
-        if args.bias_correct:
+        if args.reconstruct:
+            args.out = args.out.with_name(args.out.name + "_recon")
+        elif args.bias_correct:
             args.out = args.out.with_name(args.out.name + "_biascorr")
+        if args.sequential:
+            args.out = args.out.with_name(args.out.name + "_seq")
         if args.bn_recal:
             args.out = args.out.with_name(args.out.name + "_bnrecal" + ("_out" if args.bn_recal_scope == "output" else ""))
 
@@ -112,10 +136,15 @@ def main() -> None:
     # Load the real model once. Each run below works on a copy of it, so the original stays untouched.
     base = load_sam(weights=args.weights, device="cpu")
     if args.importance == "activation" or args.bias_correct:
-        # Measure channel values on 16 val photos that are NOT among the scored ones
-        extra = load_eval_set(min(args.limit + 16, len(load_splits()["val"])))[args.limit:]
-        calib = [base.transform(rgb) for _, rgb, _ in (extra or items[:16])]  # all 500 scored -> reuse 16
-        calibrate(base, calib, use_for_importance=args.importance == "activation")
+        # Measure channel values on val photos that are NOT among the scored ones
+        n = args.calib_photos
+        extra = load_eval_set(min(args.limit + n, len(load_splits()["val"])))[args.limit:]
+        calib = [base.transform(rgb) for _, rgb, _ in (extra or items[:n])]  # all 500 scored -> reuse n
+        if not args.sequential:  # sequential mode measures each block right before cutting it
+            # only the parts this scan cuts (the covariance matrices are large)
+            used = sorted({g.split(":")[0].split(".")[0] for c in args.combos for g in c.split(",")} | {g.split(".")[0] for g in args.groups})
+            calibrate(base.to(args.device), calib, used, use_for_importance=args.importance == "activation", cov=args.reconstruct)
+            base = base.cpu()
     base_params = count_params(base.image_encoder)
     base_macs = encoder_macs(base)
 
@@ -126,20 +155,27 @@ def main() -> None:
         bn_photos = [base.transform(rgb) for _, rgb, _ in (extra or items[: args.bn_recal])]
 
     # The run list. ("none", 0) = unpruned baseline, then every part x cut size
-    plan = [("none", 0.0)] + [(g, r) for g in args.groups for r in args.ratios]
+    # A combo is stored with ratio 0 and the whole spec as its name, e.g. ("stage4:0.25,neck:0.25", 0.0)
+    plan = [("none", 0.0)] + [(g, r) for g in args.groups for r in args.ratios] + [(c, 0.0) for c in args.combos]
     for k, (group, ratio) in enumerate(plan, 1):
         if (group, ratio) in done:
             print(f"[{k}/{len(plan)}] {group} {ratio:.0%}: already done, skipping")
             continue
         t0 = time.time()
-        sam = copy.deepcopy(base)  # fresh copy of the full model
+        sam = copy.deepcopy(base).to(args.device).eval()  # fresh copy of the full model
+        spec = {}
         if group != "none":
-            prune_group(sam, group, ratio, bias_correct=args.bias_correct)  # cut only this part
+            spec = parse_spec(group.split(",")) if ":" in group else {group: ratio}
+            if args.sequential:
+                prune_sequential(sam, spec, calib, args.bias_correct, use_for_importance=args.importance == "activation",
+                                 reconstruct=args.reconstruct)
+            else:
+                apply_spec(sam, spec, bias_correct=args.bias_correct, reconstruct=args.reconstruct)  # cut only these parts
         params = count_params(sam.image_encoder)
-        macs = encoder_macs(sam)
+        macs = encoder_macs(sam.cpu())
         sam = sam.to(args.device).eval()
         if group != "none" and args.bn_recal:
-            recalibrate_bn(sam, bn_photos, [group], scope=args.bn_recal_scope)  # fix stale BatchNorm averages after the cut
+            recalibrate_bn(sam, bn_photos, list(spec), scope=args.bn_recal_scope)  # fix stale BatchNorm averages after the cut
         res = evaluate(sam, items)  # score the cut model
         row = {
             "group": group,
@@ -153,6 +189,11 @@ def main() -> None:
             "macs_removed_pct": 100 * (1 - macs / base_macs),
             "seconds": time.time() - t0,
         }
+        if args.save and spec:
+            name = "_".join(f"{g}-{int(round(r * 100))}" for g, r in spec.items())  # same naming as finetune_pruned.py
+            (args.out / "models").mkdir(exist_ok=True)
+            torch.save({"spec": spec, "state_dict": sam.cpu().state_dict(), "results": res}, args.out / "models" / f"{name}.pt")
+            row["model"] = str(args.out / "models" / f"{name}.pt")
         # Save run
         with open(runs_path, "a") as f:
             f.write(json.dumps(row) + "\n")

@@ -46,7 +46,8 @@ sys.path.insert(0, str(REPO / "scripts"))  # so the scan script next to this one
 
 from team_sam.data import COCO_ROOT, load_splits
 from team_sam.model import load_sam
-from team_sam.prune import apply_spec, calibrate, count_params, encoder_macs, group_blocks, parse_spec, recalibrate_bn
+from team_sam.prune import (apply_spec, calibrate, count_params, encoder_macs, group_blocks, parse_spec,
+                            prune_sequential, recalibrate_bn)
 
 from sensitivity_scan import evaluate, load_eval_set  # same scoring as the scan
 
@@ -117,6 +118,11 @@ def main() -> None:
                     help="with --bn-recal: every BatchNorm in the cut blocks, or only the one after the reader layer")
     ap.add_argument("--bias-correct", action="store_true",
                     help="after cutting, add back the average of the removed channels (no training needed)")
+    ap.add_argument("--reconstruct", action="store_true",
+                    help="refit each cut block's reader on the kept channels by least squares (includes --bias-correct)")
+    ap.add_argument("--calib-photos", type=int, default=None, help="training photos used to measure channels (64 with --reconstruct)")
+    ap.add_argument("--sequential", action="store_true",
+                    help="cut blocks one at a time, measuring each after the earlier cuts (needs --bias-correct or activation)")
     ap.add_argument("--train-scope", choices=["encoder", "cut"], default="cut",
                     help="encoder = train the whole encoder. cut = train only the cut blocks, the rest stays exactly as it was")
     ap.add_argument("--amp", action="store_true", help="half precision (faster, but overflowed to nan on a T4)")
@@ -126,11 +132,19 @@ def main() -> None:
     args = ap.parse_args()
 
     spec = parse_spec(args.prune)
+    if args.reconstruct:
+        args.bias_correct = True
+    if args.calib_photos is None:
+        args.calib_photos = 64 if args.reconstruct else 16  # reconstruction needs more samples (stage 4: 3072 channels)
     name = "_".join(f"{g}-{int(round(r * 100))}" for g, r in spec.items())  # e.g. stage4-50_neck-25
     if args.importance == "activation":
         name += "_act"
-    if args.bias_correct:
+    if args.reconstruct:
+        name += "_rc"
+    elif args.bias_correct:
         name += "_bc"
+    if args.sequential:
+        name += "_seq"
     if args.bn_recal:
         name += "_bn" + ("out" if args.bn_recal_scope == "output" else "")
     name += f"_{args.train_scope}_lr{args.lr:g}"
@@ -142,12 +156,21 @@ def main() -> None:
     # Teacher = original model. Student = a copy with the chosen parts cut.
     teacher = load_sam(weights=args.weights, device="cpu")
     student = copy.deepcopy(teacher)
+    use_act = args.importance == "activation"
     if args.importance == "activation" or args.bias_correct:
         # Measure channel values on 16 training photos before cutting
-        paths = train_paths(args.limit_train)[:16]
-        calibrate(student, [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in paths],
-                  list(spec), use_for_importance=args.importance == "activation")
-    apply_spec(student, spec, bias_correct=args.bias_correct)
+        paths = train_paths(args.limit_train)[: args.calib_photos]
+        calib = [teacher.transform(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2RGB)) for p in paths]
+        if args.sequential:
+            # one block at a time, each measured after the earlier cuts (on the GPU: one pass per block)
+            prune_sequential(student.to(args.device), spec, calib, args.bias_correct, use_for_importance=use_act,
+                             reconstruct=args.reconstruct)
+            student = student.cpu()
+        else:
+            calibrate(student, calib, list(spec), use_for_importance=use_act, cov=args.reconstruct)
+            apply_spec(student, spec, bias_correct=args.bias_correct, reconstruct=args.reconstruct)
+    else:
+        apply_spec(student, spec)
     info = {
         "spec": spec,
         "encoder_fp16_MB": count_params(student.image_encoder) * 2 / 2**20,
