@@ -129,9 +129,43 @@ def _correct_bias(cons, removed: torch.Tensor, mean: torch.Tensor) -> None:
 
 
 @torch.no_grad()
-def prune_block(block, ratio: float, bias_correct: bool = False) -> tuple[int, int]:
+def _reconstruct(cons, keep: torch.Tensor, mean: torch.Tensor, cov: torch.Tensor, ridge: float = 1e-3) -> None:
+    """Least-squares reconstruction: refit the reader's weights on the KEPT channels so its output
+    matches the uncut output as closely as possible on the calibration photos.
+
+    Bias correction only gives back the removed channels' average. The kept channels are often
+    correlated with the removed ones, so a weighted mix of them can also stand in for much of the
+    removed channels' photo-to-photo variation. With x = hidden values, W = reader weights, K = kept:
+        W_K' = W Sigma[:, K] Sigma[K, K]^-1         (Sigma = covariance of x on the calibration photos)
+    is the best linear stand-in (ordinary least squares), and the average that is still missing,
+    W mean - W_K' mean[K], goes into the BatchNorm's stored average as in _correct_bias.
+    Only for 1x1 readers (every block in stages 1-4 and the neck). ridge keeps the solve stable.
+    """
+    w = cons.conv.weight.detach().double()[:, :, 0, 0]  # out x mid
+    mu = mean.double().to(w.device)
+    sigma = cov.double().to(w.device) - torch.outer(mu, mu)  # covariance
+    keep = keep.to(w.device)
+    a = sigma[keep][:, keep]
+    a = a + ridge * a.diagonal().mean() * torch.eye(len(keep), dtype=a.dtype, device=a.device)
+    b = sigma[keep]  # k x mid
+    w_keep = torch.linalg.solve(a, b @ w.T).T  # out x k  (= W B^T A^-1, A symmetric)
+    delta = w @ mu - w_keep @ mu[keep]  # average share still missing, per output
+    cons.conv.weight.data[:, keep, 0, 0] = w_keep.to(cons.conv.weight.dtype)
+    bn = cons.norm
+    if isinstance(bn, nn.BatchNorm2d):
+        bn.running_mean -= delta.to(bn.running_mean.dtype)
+    elif cons.conv.bias is not None:
+        cons.conv.bias += delta.to(cons.conv.bias.dtype)
+    else:
+        cons.conv.bias = nn.Parameter(delta.to(cons.conv.weight.dtype))
+
+
+@torch.no_grad()
+def prune_block(block, ratio: float, bias_correct: bool = False, reconstruct: bool = False) -> tuple[int, int]:
     """Cut `ratio` (e.g. 0.5 = half) of one block's hidden channels. Returns (before, after) counts.
-    bias_correct: also compensate the average of the removed channels (needs calibrate() first)."""
+    bias_correct: also compensate the average of the removed channels (needs calibrate() first).
+    reconstruct: refit the reader on the kept channels by least squares (needs calibrate(..., cov=True));
+    includes the bias correction, and falls back to it for readers that are not 1x1."""
     prod, dw, cons = _mid_convs(block)
     mid = prod.conv.out_channels
     keep = _keep_count(mid, ratio)
@@ -148,7 +182,11 @@ def prune_block(block, ratio: float, bias_correct: bool = False) -> tuple[int, i
     # Pick the `keep` most important channels (sorted back into their original order).
     order = torch.argsort(importance, descending=True)
     idx = order[:keep].sort().values.to(prod.conv.weight.device)
-    if bias_correct:
+    if reconstruct and getattr(block, "_act_cov", None) is None:
+        raise RuntimeError("reconstruct needs calibrate(..., cov=True) to run on this block first")
+    if reconstruct and cons.conv.kernel_size == (1, 1):
+        _reconstruct(cons, idx, block._act_mean, block._act_cov)  # must run before the reader is sliced
+    elif bias_correct or reconstruct:
         mean = getattr(block, "_act_mean", None)
         if mean is None:
             raise RuntimeError("bias_correct needs calibrate() to run on this block first")
@@ -160,9 +198,10 @@ def prune_block(block, ratio: float, bias_correct: bool = False) -> tuple[int, i
     return mid, keep
 
 
-def prune_group(sam, group: str, ratio: float, bias_correct: bool = False) -> list[tuple[int, int]]:
+def prune_group(sam, group: str, ratio: float, bias_correct: bool = False,
+                reconstruct: bool = False) -> list[tuple[int, int]]:
     """Cut the same ratio from every block in one part. Changes the model in place."""
-    return [prune_block(b, ratio, bias_correct) for b in group_blocks(sam, group)]
+    return [prune_block(b, ratio, bias_correct, reconstruct) for b in group_blocks(sam, group)]
 
 
 def count_params(module: nn.Module) -> int:
@@ -190,10 +229,10 @@ def parse_spec(items: list[str]) -> dict[str, float]:
     return spec
 
 
-def apply_spec(sam, spec: dict[str, float], bias_correct: bool = False):
+def apply_spec(sam, spec: dict[str, float], bias_correct: bool = False, reconstruct: bool = False):
     """Cut several parts at once, e.g. {"stage4": 0.5, "neck": 0.25}. Changes the model in place."""
     for group, ratio in spec.items():
-        prune_group(sam, group, ratio, bias_correct)
+        prune_group(sam, group, ratio, bias_correct, reconstruct)
     return sam
 
 
@@ -209,15 +248,21 @@ def load_pruned(path, device="cpu"):
 
 
 @torch.no_grad()
-def calibrate(sam, inputs, groups=GROUPS, use_for_importance: bool = True) -> None:
+def calibrate(sam, inputs, groups=GROUPS, use_for_importance: bool = True, blocks=None, cov: bool = False) -> None:
     """Run a few photos through the encoder and record, for every hidden channel, how big its
     values typically are (RMS) and their average (mean).
     use_for_importance=True: prune_block ranks channels by weight size x RMS (activation rule).
     use_for_importance=False: only the averages are stored, for bias correction with the weight rule.
-    inputs: list of preprocessed photos (3 x 512 x 512 tensors, from sam.transform)."""
-    blocks = [b for g in groups for b in group_blocks(sam, g)]
+    inputs: list of preprocessed photos (3 x 512 x 512 tensors, from sam.transform).
+    blocks: measure exactly these blocks instead of every block in `groups`. With a single block,
+    each photo stops as soon as that block has been measured (used by prune_sequential).
+    cov: also record E[x x^T] between hidden channels, for least-squares reconstruction."""
+    if blocks is None:
+        blocks = [b for g in groups for b in group_blocks(sam, g)]
+    stop_early = len(blocks) == 1
     sums = {b: 0.0 for b in blocks}
     firsts = {b: 0.0 for b in blocks}
+    seconds = {b: 0.0 for b in blocks}
     counts = {b: 0 for b in blocks}
     hooks = []
     for b in blocks:
@@ -229,19 +274,59 @@ def calibrate(sam, inputs, groups=GROUPS, use_for_importance: bool = True) -> No
             x = inp[0].detach().float()
             sums[b] = sums[b] + x.pow(2).sum(dim=(0, 2, 3))
             firsts[b] = firsts[b] + x.sum(dim=(0, 2, 3))
+            if cov:
+                flat = x.permute(0, 2, 3, 1).reshape(-1, x.shape[1]).double()  # one row per pixel
+                seconds[b] = seconds[b] + flat.T @ flat
             counts[b] += x.shape[0] * x.shape[2] * x.shape[3]
+            if stop_early:
+                raise _StopForward  # the rest of the encoder is not needed for this block
 
         hooks.append(cons.register_forward_hook(hook))
     device = next(sam.parameters()).device
     enc = sam.image_encoder.eval()
-    for x in inputs:
-        enc(x.unsqueeze(0).to(device))
-    for h in hooks:
-        h.remove()
+    try:
+        for x in inputs:
+            try:
+                enc(x.unsqueeze(0).to(device))
+            except _StopForward:
+                pass
+    finally:
+        for h in hooks:
+            h.remove()
     for b in blocks:
         b._act_mean = (firsts[b] / counts[b]).cpu()  # used by bias correction
+        if cov:
+            b._act_cov = (seconds[b] / counts[b]).cpu()  # used by reconstruction
         if use_for_importance:
             b._act_rms = (sums[b] / counts[b]).sqrt().cpu()  # stored on the block, used by prune_block
+
+
+class _StopForward(Exception):
+    """Raised inside a hook to end a forward pass early."""
+
+
+@torch.no_grad()
+def prune_sequential(sam, spec: dict[str, float], inputs, bias_correct: bool = True,
+                     use_for_importance: bool = True, reconstruct: bool = False) -> None:
+    """Cut the blocks in `spec` ONE AT A TIME, in the order the photo flows through them, and measure
+    each block's hidden channels on the model as it is AFTER the earlier cuts.
+
+    Why: calibrate() measures every block on the uncut model. When a whole stage is cut, each block
+    then receives an input that the earlier cuts have already changed, so its stored averages are a
+    little off, and the errors pile up (stage 3: every single block is fine, all 5 together lose 9-15
+    points). Measuring each block after the earlier cuts lets its correction absorb their error too.
+    Costs one forward pass over `inputs` per block (they stop early, right after that block).
+    Changes the model in place.
+    """
+    order = {id(m): i for i, m in enumerate(sam.image_encoder.modules())}
+    work = {}
+    for group, ratio in spec.items():
+        for b in group_blocks(sam, group):
+            work[id(b)] = (b, ratio)
+    for b, ratio in sorted(work.values(), key=lambda br: order[id(br[0])]):
+        calibrate(sam, inputs, use_for_importance=use_for_importance, blocks=[b], cov=reconstruct)
+        prune_block(b, ratio, bias_correct, reconstruct)
+        b._act_cov = None  # free memory (3072 x 3072 per stage 4 block)
 
 
 @torch.no_grad()
