@@ -1,0 +1,7 @@
+encoder,compute_units,units_in_run,accuracy_check,before_load_mb,after_load_mb,end_of_run_mb,peak_mb,load_added_mb,peak_added_mb,file
+L0_encoder_fp16,cpuAndGPU,cpuAndGPU,cpuAndGPU,389.9,380.2,nan,1494.0,-9.7,1104.1,bench_L0_encoder_fp16_2026-12-02T18-55-44Z.csv
+L0_encoder_fp16,cpuAndGPU,cpuAndGPU,off,18.3,172.1,nan,1294.2,153.8,1275.9,bench_L0_encoder_fp16_2026-12-02T19-13-48Z.csv
+L0_encoder_fp16,cpuAndGPU,cpuAndGPU,off,20.8,181.1,250.2,271.1,160.3,250.3,bench_L0_encoder_fp16_2026-12-02T19-29-51Z.csv
+L0_encoder_w8,cpuAndGPU,cpuAndGPU,cpuAndGPU,466.3,365.2,nan,1508.7,-101.1,1042.4,bench_L0_encoder_w8_2026-12-02T19-06-27Z.csv
+L0_encoder_w8,cpuAndGPU,cpuAndGPU,off,23.8,158.9,nan,1323.0,135.1,1299.2,bench_L0_encoder_w8_2026-12-02T19-21-05Z.csv
+L0_encoder_w8,cpuAndGPU,cpuAndGPU,off,23.3,177.8,270.9,375.5,154.5,352.2,bench_L0_encoder_w8_2026-12-02T19-37-39Z.csv

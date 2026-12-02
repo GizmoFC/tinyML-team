@@ -128,8 +128,11 @@ the 59 MB encoder.
 3. Drag in `coreml/L0_encoder_fp16.mlpackage` and `coreml/L0_decoder_fp16.mlpackage`. Xcode
    compiles them to `.mlmodelc`.
 4. Build in **Release** on the device, tap **Run benchmark**, then **Share CSV**. The default is
-   5 warm-ups and 30 trials over 20 images per compute-unit setting. The CSV header records
-   the device, iOS version, thermal state and settings.
+   15 warm-ups and 30 trials over 20 images per compute-unit setting. You can run all three
+   compute-unit settings or just one ("All only" = Neural Engine allowed). With **Accuracy check** on,
+   each setting's encoder output and mask are first compared with CPU+GPU (the setting that matches
+   PyTorch on the Mac); about 1.000 means the same output. The CSV header records the device, iOS
+   version, thermal state and settings. Summarize with `python scripts/summarize_iphone_bench.py`.
 5. For peak memory, use Instruments (Allocations / VM Tracker) on a fresh launch through the
    first mask.
 
