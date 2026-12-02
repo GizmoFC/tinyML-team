@@ -94,6 +94,26 @@ the same as reconstruction alone, so `--sequential` is not needed.
 - MACs drop less than size: stage 4 runs at 16x16, so it holds most of the weights but little of the compute. Only
   the iPhone timing can say how much faster it is.
 
+## 6. Final check on 100 images (Dec 2, Colab CPU)
+
+`--reconstruct --importance activation --save`, no retraining, first 100 val images (623 objects). Unpruned: 60.2 / 76.3 /
+80.7 / 81.0, identical to the earlier GPU runs, so CPU and GPU results compare directly. Models in `results/final_pruning/models/`.
+
+| cut | drop 1-click | 3-click | 5-click | box | FP16 size | MACs saved |
+|---|---|---|---|---|---|---|
+| stage4 50% | 2.7 | -0.3 | -0.5 | 0.4 | 41.9 MB | 8.2% |
+| stage4 50% + stage3 25% | 4.2 | 0.1 | -0.1 | 0.5 | 40.5 MB | 10.9% |
+| **stage4 50% + stage3 25% + neck 25% (final)** | **3.4** | **0.6** | **0.0** | **0.8** | **39.3 MB** | **18.6%** |
+| stage4 75% | 5.2 | 0.8 | 0.9 | 1.2 | 33.6 MB | 12.2% |
+
+- **Final pruned model: stage4:0.5, stage3:0.25, neck:0.25.** 3-click, 5-click and box stay within 1 point, with
+  -33% weights and -18.6% MACs. It is also the best of the three combos on 1-click.
+- **1-click misses the 1-point target by ~2-3 points** in every combo. The 30-image runs were too few to show this.
+  With one click the decoder picks one of 3 candidate masks (part vs whole object), and small changes to the
+  embedding can flip that choice. Every extra click or a box removes the ambiguity, and those stay within 1 point.
+  Recovering 1-click is the job for retraining (`finetune_pruned.py --reconstruct`, needs a GPU).
+- Next: export (`export_coreml.py --pruned`), 8-bit, iPhone timing.
+
 ## Next (Dec 2)
 
 **Why a 25% cut of one block can cost 50 points.** Every cut block ends in a 1x1 conv (the reader) followed by
