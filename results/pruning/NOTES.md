@@ -114,6 +114,21 @@ the same as reconstruction alone, so `--sequential` is not needed.
   Recovering 1-click is the job for retraining (`finetune_pruned.py --reconstruct`, needs a GPU).
 - Next: export (`export_coreml.py --pruned`), 8-bit, iPhone timing.
 
+**Rebuild the final pruned model** (~10-15 min on an M-series Mac or Colab, after `scripts/setup_assets.sh`).
+Keep `--limit 100`: the 64 calibration photos are the val photos right after the scored ones, so a different
+limit gives slightly different weights.
+
+```bash
+python scripts/sensitivity_scan.py --limit 100 --importance activation --reconstruct --save \
+  --combos stage4:0.5,stage3:0.25,neck:0.25 --out results/final_pruning
+python export/export_coreml.py --pruned results/final_pruning/models/stage4-50_stage3-25_neck-25.pt --out coreml
+python export/quantize_coreml.py coreml/L0_stage4-50_stage3-25_neck-25_encoder_fp16.mlpackage  # from branch quantize-w8
+python export/export_coreml.py --skip-encoder --out coreml  # stock decoder, shared by every encoder
+```
+
+Outputs: `coreml/L0_stage4-50_stage3-25_neck-25_encoder_fp16.mlpackage` (~39 MB), `..._encoder_w8.mlpackage` (~26 MB,
+tested on random weights), `L0_decoder_fp16.mlpackage`. Export and 8-bit also run on Linux (Colab), torch 2.7.
+
 ## Next (Dec 2)
 
 **Why a 25% cut of one block can cost 50 points.** Every cut block ends in a 1x1 conv (the reader) followed by
