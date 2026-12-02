@@ -127,7 +127,9 @@ python export/export_coreml.py --skip-encoder --out coreml  # stock decoder, sha
 ```
 
 Outputs: `coreml/L0_stage4-50_stage3-25_neck-25_encoder_fp16.mlpackage` (~39 MB), `..._encoder_w8.mlpackage` (~26 MB,
-tested on random weights), `L0_decoder_fp16.mlpackage`. Export and 8-bit also run on Linux (Colab), torch 2.7.
+tested on random weights), `L0_decoder_fp16.mlpackage`. Export and 8-bit also run on Linux (Colab), torch 2.7. On Colab, first run
+`pip install torch==2.7.0 torchvision==0.22.0 "coremltools>=9.0" "numpy<2.3"`: with newer numpy, coremltools fails with
+"only 0-dimensional arrays can be converted to Python scalars".
 
 ## Next (Dec 2)
 
