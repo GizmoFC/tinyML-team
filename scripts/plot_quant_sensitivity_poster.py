@@ -33,6 +33,10 @@ def main() -> None:
     plt.rcParams["font.size"] = 14
     fig, ax = plt.subplots(figsize=(6.9, 3.95))
     ax.bar(range(len(rows)), change, width=0.8, color=[KEPT_COLOUR if k else OTHER_COLOUR for k in kept])
+    for i, (c, k) in enumerate(zip(change, kept)):  # name each kept layer above its bar
+        if k:
+            ax.text(i, c + 0.001, f"L{rows[i]['index']}", ha="center", va="bottom", fontsize=10)
+    ax.set_ylim(0, 0.08)  # room above the tallest bar for its label and the legend
 
     ticks, labels = [], []
     for label, parts in GROUPS:
