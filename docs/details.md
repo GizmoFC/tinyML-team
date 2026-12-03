@@ -129,6 +129,7 @@ loses accuracy in encoder stages 3 and 4. The decoder is fine either way.
 - The first prediction after installing a model takes a few seconds. Later ones are fast.
 - `python scripts/export_decoder_fixed.py --points 2 3 4 5 6` exports the decoders that run on the GPU.
 - On the iPhone 17 Pro Max, Core ML keeps this model off the Neural Engine even with "All".
+- Time to the first mask as a graph: `results/first_mask_time.png`, drawn by `python scripts/plot_first_mask_time.py`.
 - The per-part files (`L0_stage*`, `L0_neck`) can be timed the same way. We have not done that.
 
 ## 5. Timing app on an iPhone (`ios/TEAMBench`)
