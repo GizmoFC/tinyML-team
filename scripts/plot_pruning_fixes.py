@@ -21,7 +21,7 @@ CUTS = ["Stage 3\n25% cut", "Stage 4\n50% cut", "Neck\n25% cut"]  # the three cu
 # name in the legend, 1 click mIoU lost for each cut above, bar colour
 STEPS = [("plain cut", [52.1, 51.6, 5.8], "#C9CED3"),
          ("+ bias correction", [9.1, 10.6, 3.4], "#8B959E"),
-         ("+ least-squares refit", [0.4, 0.1, 3.1], "#750014")]
+         ("+ least-squares refit", [0.4, 0.1, 3.1], "#2A78D6")]
 BAR_WIDTH = 0.27
 TOP_LOSS = 65  # top of the y axis, leaves room for the numbers
 
