@@ -2,17 +2,15 @@
 
 [Concept] How does it work ?
   In Xcode, each run in a model's Performance tab can be exported as a .mlperf folder. Save those in
-  results/iphone_timing/. This script reads every report there and writes summary.csv with one row
-  per run: which model, which chips were allowed, how long a prediction took, and which chip ran
-  the operations.
+  results/iphone_timing/. This script writes summary.csv with one row per run: which model, which
+  chips were allowed, how long a prediction took, and which chip ran the operations. The first
+  prediction after loading is much slower, so the table gives the median and the 95th percentile and
+  lists the first one separately.
 
-  The first prediction after loading is much slower (the phone is warming up), so the table reports
-  the median and the 95th percentile over all predictions, and lists the first one separately.
-
-  It also removes personal details from each report so the files are safe to commit to a public
-  repo: the phone's serial number, device ID and storage size are deleted, the phone's name is
-  replaced by its model, the model's path on the Mac is cut down to the file name, and the folder is
-  renamed to <model>_<chips>.mlperf. The timings and everything else stay the same.
+  It also removes personal details so the reports are safe to commit to a public repo: the phone's
+  serial number, device ID and storage size are deleted, the phone's own name is replaced by its
+  model, the model's path on the Mac is cut down to the file name, and the folder is renamed to
+  <model>_<chips>.mlperf. Timings and everything else stay the same.
 
 Usage:
   python scripts/summarize_iphone_timing.py
