@@ -112,6 +112,7 @@ So run the FP16 encoder on CPU + GPU. On CPU only, or once the Neural Engine get
 loses accuracy in encoder stages 3 and 4. The decoder is fine either way.
 
 - The FP32 and mixed FP16/FP32 rows, and what causes this, are in `results/coreml_diagnosis/README.md`.
+- The same scores as a graph: `results/coreml_accuracy.png`, drawn by `python scripts/plot_coreml_accuracy.py`.
 - Box score of the stock model by object size: small 76.6, medium 81.4, large 83.1.
 - Scores per object are in `results/fp32_torch_val.jsonl`. The full PyTorch run takes about 25
   minutes on 4 CPU cores.
