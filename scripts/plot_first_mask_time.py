@@ -19,7 +19,7 @@ RESULTS = Path(__file__).resolve().parent.parent / "results"
 BARS = [("Stock", "1_baseline_cpu_gpu", "4_decoder_cpu_gpu"),
         ("Fixed-size\ndecoder", "1_baseline_cpu_gpu", "11_decoder_fixed2_cpu_gpu"),
         ("+ pruned 8-bit\nencoder", "3_pruned_8bit_cpu_gpu", "11_decoder_fixed2_cpu_gpu")]
-ENCODER_COLOUR, DECODER_COLOUR = "#8B959E", "#750014"
+ENCODER_COLOUR, DECODER_COLOUR = "#8B959E", "#2a78d6"
 TOP_TIME = 130  # top of the y axis in ms, leaves room for the numbers
 
 
