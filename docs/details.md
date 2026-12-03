@@ -16,6 +16,8 @@ Numbers are mIoU in %, written as 1 click / 3 clicks / 5 clicks / box.
   8-bit weights. Box and 3 or 5 clicks stay within about 1 point. 1 click loses 3.2, which misses
   our 1-point goal. See `results/pruned_coreml/README.md`. The pruning code for this model and its
   notes are on the `sensitivity-scan` branch for now.
+- What each pruning fix wins back, as a graph: `results/pruning_fixes.png`, drawn by
+  `python scripts/plot_pruning_fixes.py`.
 - **Speed on an iPhone 17 Pro Max:** the encoder takes 17.7 ms, or 15.1 ms pruned + 8-bit. The stock
   decoder takes 93 ms because it runs on the CPU. Exported for a fixed number of points it runs on
   the GPU in 3.3 ms. See `results/iphone_timing/summary.csv`.
