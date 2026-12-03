@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 
 RESULTS = Path(__file__).resolve().parent.parent / "results"
 # label under the bar, summary file, bar colour
-BARS = [("CPU + GPU", "fp16_coreml_val_CPU_AND_GPU", "#750014"),
+BARS = [("CPU + GPU", "fp16_coreml_val_CPU_AND_GPU", "#2A78D6"),
         ("CPU only", "fp16_coreml_val_CPU_ONLY", "#8B959E"),
         ("Neural Engine\nallowed", "fp16_coreml_val_ALL", "#C9CED3")]
 ORIGINAL = "fp32_torch_val"  # the PyTorch model, drawn as a dashed line
