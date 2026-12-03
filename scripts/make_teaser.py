@@ -15,7 +15,10 @@ license, for the "Photo: COCO" credit.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # repo root, so team_sam imports
 
 import cv2
 import numpy as np
