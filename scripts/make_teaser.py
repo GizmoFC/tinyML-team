@@ -3,7 +3,7 @@
 Each object is prompted with its COCO box, the model returns a mask, and the masks are drawn
 in different colors. With --pruned the masks come from our pruned encoder.
 
-Step 1, pick photos. Saves a numbered contact sheet of good candidates:
+Step 1, pick photos. Saves a numbered contact sheet of good candidates, plus a default strip of the first 4:
   python scripts/make_teaser.py --pick --pruned results/final_pruning/models/stage4-50_stage3-25_neck-25.pt
 Step 2, make the strip from the ids you liked (left to right):
   python scripts/make_teaser.py --ids 139 785 1000 --pruned results/final_pruning/models/stage4-50_stage3-25_neck-25.pt
@@ -144,10 +144,12 @@ def main() -> None:
         sheet = strip(tiles, cols=6, labels=[str(i) for i in picked])
         out = args.out or out_dir / "teaser_candidates.png"
         cv2.imwrite(str(out), cv2.cvtColor(sheet, cv2.COLOR_RGB2BGR))
-        print(f"saved {out}. Pick 3-4 ids and run again with --ids")
-        return
-
-    tiles = [render(seg, coco, i) for i in args.ids]
+        print(f"saved {out}. Candidate ids: {' '.join(map(str, picked))}")
+        print("Also saving a default strip from the first 4. To choose your own, run again with --ids")
+        args.ids = picked[:4]
+        tiles = tiles[:4]
+    else:
+        tiles = [render(seg, coco, i) for i in args.ids]
     out = args.out or out_dir / "teaser.png"
     cv2.imwrite(str(out), cv2.cvtColor(strip(tiles), cv2.COLOR_RGB2BGR))
     print(f"saved {out}")
