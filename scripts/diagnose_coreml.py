@@ -3,24 +3,21 @@
 [Concept] Why does this exist ?
   On a Mac, the FP16 Core ML export scored 3% one-click mIoU where PyTorch scores 65% (5 val photos,
   Nov 30). This script looks for the cause in three steps and writes one table per step:
-  1. ranges    Run PyTorch and record how large the numbers get in each part of the encoder.
-               16-bit floats (FP16) cannot hold anything above 65,504.
+  1. ranges    How large the numbers get in each part of the PyTorch encoder (FP16 holds up to 65,504).
   2. parts     Give each exported part (stage0..4, neck, whole encoder, decoder) the exact input
-               PyTorch gave it, and compare its output with PyTorch's. Done for the FP16 and FP32
-               files and for each chip setting (compute units). Also times each part on this Mac.
-  3. variants  Re-export the encoder in several ways and compare its image embedding with PyTorch's:
-               FP16 everywhere except one part kept in FP32, and an attention rewrite that stays in
-               FP16 but rescales its numbers so they cannot overflow.
+               PyTorch gave it and compare the outputs, for FP16 and FP32 and each chip setting.
+  3. variants  Re-export the encoder with one part kept in FP32, or with an attention rewrite that
+               stays in FP16, and compare its image embedding with PyTorch's.
+  What we found is in results/coreml_diagnosis/README.md.
 
 Technical Details:
   Needs macOS (Core ML runtime) and both stock exports with the per-part files:
     python export/export_coreml.py --out coreml --per-stage
     python export/export_coreml.py --out coreml --per-stage --precision fp32
   "cosine" is the cosine similarity between the Core ML output and the PyTorch output (1.0 = same
-  direction), "rel_err" is |difference| / |PyTorch output|. The photos are the first few benchmark
-  photos in ios/TEAMBench/BenchImages (--photos, default 4).
-  Timings include Python overhead; they are a rough Mac stand-in, not iPhone numbers.
-  Results of the Nov 30 runs are summarized in results/coreml_diagnosis/README.md.
+  direction), "rel_err" is |difference| / |PyTorch output|. The photos are the first few in
+  ios/TEAMBench/BenchImages (--photos, default 4). Timings include Python overhead: a rough Mac
+  stand-in, not iPhone numbers.
 
 Outputs (data/diag/, git-ignored): ranges.csv, parts_<units>.csv, variants.csv, scopes_seen.txt.
 Variant models go to coreml/variants/ (git-ignored).
@@ -92,11 +89,7 @@ def write_csv(path: Path, rows: list[dict]) -> None:
     """Rewrite the whole table after every new row, so a crash loses nothing already measured."""
     if not rows:
         return
-    fields: list[str] = []
-    for r in rows:
-        for k in r:
-            if k not in fields:
-                fields.append(k)
+    fields = list(dict.fromkeys(k for r in rows for k in r))  # every column, in the order first seen
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
@@ -147,7 +140,7 @@ def part_of(module_name: str) -> str:
     return "other"
 
 
-# ----------------------------------------------------------------------------- inputs and PyTorch reference
+# Inputs and PyTorch reference
 
 
 def load_canvases(n: int) -> list[Image.Image]:
@@ -210,7 +203,7 @@ def read_output(result: dict, name):
     return result[name] if name is not None else next(iter(result.values()))
 
 
-# ----------------------------------------------------------------------------- step 1: ranges
+# Step 1: ranges
 
 
 @torch.no_grad()
@@ -279,7 +272,7 @@ def run_ranges(sam, canvases, out_dir: Path) -> None:
         log(f"  {r['where']:<52s} {r['value']:>14,.1f}  {flag}{extra}")
 
 
-# ----------------------------------------------------------------------------- step 2: parts
+# Step 2: parts
 
 
 def run_parts(sam, canvases, coreml_dir: Path, out_dir: Path, units: list[str], precisions: list[str]) -> None:
@@ -334,7 +327,7 @@ def run_parts(sam, canvases, coreml_dir: Path, out_dir: Path, units: list[str], 
     log(f"wrote {table}")
 
 
-# ----------------------------------------------------------------------------- step 3: variants
+# Step 3: variants
 
 
 def scope_lists(op) -> tuple[list[str], list[str]]:

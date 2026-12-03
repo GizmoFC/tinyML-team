@@ -2,14 +2,13 @@
 
 [Concept] How does it work ?
   For each part of the encoder, build two models from the same original:
-    masked: nothing is removed, but the reader's weights for the unwanted hidden channels are set to 0
+    masked: nothing is removed, but the weights that read the unwanted hidden channels are set to 0
     pruned: the real thing, cut with prune_group
-  If the pruning code is right, both give the same image embedding (up to float rounding), because a
-  hidden channel that nobody reads is the same as a hidden channel that is gone.
-  It also reports how far the cut moves the embedding away from the original model's, before any
-  retraining. That is a quick, photo-level preview of the sensitivity scan.
+  A hidden channel that nobody reads is the same as one that is gone, so both must give the same
+  image embedding (up to float rounding). The table also shows how far the cut moves the embedding
+  away from the original model's, before any retraining.
 
-Outputs: a printed table and data/diag/prune_exact.csv (git-ignored). Takes about a minute on a CPU.
+Writes data/diag/prune_exact.csv (git-ignored). Takes about a minute on a CPU.
 
 Usage:
   python scripts/check_prune_exact.py                 # 25% cut

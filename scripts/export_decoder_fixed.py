@@ -1,27 +1,23 @@
 """Export the mask decoder for a fixed number of prompt points, so the iPhone can run it on the GPU.
 
 [Concept] Why ?
-  On an iPhone 17 Pro Max the stock decoder takes about 93 ms and runs entirely on the CPU. That is
-  five times longer than the encoder (18 ms on the GPU), so the decoder decides how long a tap takes.
-  Xcode's report shows the cause: the stock decoder accepts 1 to 16 points, and the operations that
-  handle a changing size ("shape" and "tile") are not supported on the GPU.
-
-  This script exports the same decoder for a fixed number of points, one file per number. The weights
-  and the arithmetic are unchanged. Measured on the phone: the 2-point file runs on the GPU in about
-  3 ms (results/iphone_timing/).
+  The stock decoder accepts 1 to 16 points. The operations that handle a changing size ("shape" and
+  "tile") are not supported on the iPhone's GPU, so the whole decoder runs on the CPU: about 93 ms on
+  an iPhone 17 Pro Max, five times longer than the encoder. This script exports the same decoder for
+  a fixed number of points, one file per number. The weights and the arithmetic are unchanged. The
+  2-point file runs on the GPU in about 3 ms (results/iphone_timing/).
 
 Which file does the app use ?
   Count the points it passes to the decoder. A tap is 1 point and a box is 2 (its corners). With no
   box, add the padding point (0, 0, -1), as before.
-    one tap -> 2      two taps -> 3      three taps -> 4
-    a box   -> 2      a box + one tap -> 3
-  Load L0_decoder_fp16_fixed<that number>.mlpackage. Inputs and outputs are the same as the stock decoder.
+    one tap -> 2      two taps -> 3      a box -> 2      a box + one tap -> 3
+  Inputs and outputs are the same as the stock decoder.
 
 Technical Details:
-  The only code difference from export_coreml.Decoder is in how the labels meet the point embeddings:
-  the stock version expands the labels to the embedding's size (expand_as, which becomes shape + tile),
-  this one lets them broadcast. Both give the same numbers. The script checks that in PyTorch, then
-  checks each converted model against PyTorch on real image embeddings (needs macOS).
+  The only code difference from export_coreml.Decoder: the stock version expands the labels to the
+  embedding's size (expand_as, which becomes shape + tile), this one lets them broadcast. The script
+  checks in PyTorch that both give the same numbers, then checks each converted model against
+  PyTorch on real image embeddings (needs macOS).
 
 Outputs: coreml/L0_decoder_fp16_fixed<N>.mlpackage, and a copy in coreml/iphone_timing/ for Xcode.
 
