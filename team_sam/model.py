@@ -27,6 +27,12 @@ def _allow_missing_triton() -> None:
     except ImportError:
         import types
 
+        # Let PyTorch finish its own check for triton BEFORE the stand-in exists. Newer PyTorch
+        # (e.g. on Colab's CPU runtime) reads triton.language.dtype while torch._dynamo loads,
+        # and fails with "module 'triton.language' has no attribute 'dtype'" if it finds the stand-in.
+        import torch._dynamo  # noqa: F401
+        import torchvision  # noqa: F401
+
         triton = types.ModuleType("triton")
         triton.jit = lambda fn: fn  # `@triton.jit` then leaves the kernel as plain, never-called Python
         triton.language = types.ModuleType("triton.language")
