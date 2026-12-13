@@ -1,101 +1,61 @@
 # Details
 
-The longer notes. The short version is in the main `README.md`.
+The main README is the short version. This page has each step by itself.
 
-Numbers are mIoU in %, written as 1 click / 3 clicks / 5 clicks / box.
+## Where the results are
 
-## Results in full
-
-- **Stock model in PyTorch:** 57.9 / 75.9 / 79.6 / 80.0 on the val split (500 photos, 3,241 objects).
-- **16-bit Core ML matches it, but only on CPU + GPU:** 58.1 / 75.8 / 79.9 / 80.0. So that is our
-  baseline. On CPU only, 1 click drops to 47.9, and with "All" to 5.7.
-  The story is in `results/coreml_diagnosis/README.md`.
-- **8-bit weights:** the encoder goes from 58.7 to 40.2 MB at the same accuracy, as long as 10
-  sensitive layers stay 16-bit. See `results/quant_sensitivity/README.md`.
-- **Pruned encoder** (stage 4 50%, stage 3 25%, neck 25%, no retraining): 39 MB, or 26 MB with
-  8-bit weights. Box and 3 or 5 clicks stay within about 1 point. 1 click loses 3.2, which misses
-  our 1-point goal. See `results/pruned_coreml/README.md`. The pruning code for this model and its
-  notes are on the `sensitivity-scan` branch for now.
-- What each pruning fix wins back, as a graph: `results/pruning_fixes.png`, drawn by
-  `python scripts/plot_pruning_fixes.py`.
-- **Speed on an iPhone 17 Pro Max:** the encoder takes 17.7 ms, or 15.1 ms pruned + 8-bit. The stock
-  decoder takes 93 ms because it runs on the CPU. Exported for a fixed number of points it runs on
-  the GPU in 3.3 ms. See `results/iphone_timing/summary.csv`.
-- **Timing app on an iPhone 17 Pro:** encoder 22.4 ms, first mask 104 to 114 ms with the stock
-  decoder. 8-bit is no faster than 16-bit. See `results/iphone/README.md`.
-- **Demo app:** tap an object, then edit it, all on the phone. See `ios/TEAM/README.md`.
-
-Not done yet:
-
-- Retraining to win back the 1-click accuracy.
-- Accuracy scored on the phone itself, and on the held-out test split.
-- Timing each encoder part on the phone.
+- `results/summary.txt`: every accuracy number in one table.
+- `results/coreml_diagnosis`: why the 16-bit model only works on CPU + GPU.
+- `results/quant_sensitivity`: 8-bit weights.
+- `results/pruning` and `results/pruned_coreml`: the pruned encoder.
+- `results/iphone_timing`: Xcode timing on an iPhone 17 Pro Max.
+- `results/iphone_in_app`: timing inside an app, same phone.
+- `results/iphone`: the timing app on an iPhone 17 Pro, Dec 2.
 
 ## Setup notes
 
-- Use **torch 2.7** for export. coremltools 9 fails to convert the encoder with newer torch.
-- Make the venv with Python 3.11, 3.12 or 3.13. On 3.14, pip can't find torch 2.7.0.
+- Python 3.11, 3.12 or 3.13. On 3.14, pip can't find torch 2.7.0.
   On a Mac: `brew install python@3.12`, then `python3.12 -m venv .venv`.
-- The model code we build on is pinned in `third_party/efficientvit`.
+- Keep torch at 2.7. coremltools 9 fails to convert the encoder with newer torch.
+- `scripts/setup_assets.sh --train` also downloads the 2,000 train photos. Only retraining needs them.
 
-## What is in the repo
-
-- `team_sam/`: the Python library. Model loading, COCO splits, click simulation, pruning,
-  evaluation (`evaluate.py`) and the Core ML backend for the Mac (`coreml_backend.py`).
-- `export/`: `export_coreml.py` turns the model into Core ML files. `quantize_coreml.py` gives any
-  exported encoder 8-bit weights.
-- `scripts/`: set-up, scans and summaries. Each file starts by saying what it does and how to run it.
-- `ios/TEAMBench/`: the timing app. `ios/TEAM/`: the demo app.
-- `splits/`: frozen train / val / test image ids. Do not regenerate them once results exist.
-- `results/`: scores per object, and summaries. Most folders have their own README.
-
-## 1. Export to Core ML (about 1 min on a CPU)
+## 1. Make the Core ML files
 
 ```bash
-python export/export_coreml.py --out coreml --per-stage
+python export/export_coreml.py --out coreml
 ```
 
-- Writes `coreml/L0_encoder_fp16.mlpackage` (59 MB), `L0_decoder_fp16.mlpackage` (12 MB), and one
-  file per part: `L0_stage{0..4}_fp16.mlpackage` and `L0_neck_fp16.mlpackage`. Stage 4 alone holds
-  45 MB of the 59.
-- Core ML has no bicubic resize. The neck's two bicubic upsamples (32->64, 16->64) are replaced by
-  matmuls with interpolation matrices taken from PyTorch itself. The largest difference from torch
-  bicubic is printed at export (8e-7 on random input, float rounding only).
-- ImageNet normalization is inside the encoder. The app pads with RGB(124,116,104), which
-  normalizes to about 0. Checked against the PyTorch pipeline: input max diff 0.008, embedding
-  relative diff 0.2 to 0.4%.
-- The decoder is rewritten for batch size 1 without `repeat_interleave`, which Core ML cannot
-  convert. It matches the PyTorch decoder exactly (max diff 0.0). It accepts 1 to 16 points. A box
-  is two points with labels 2 and 3. With no box, append the point (0,0,-1).
+- Writes the encoder (59 MB) and two decoders.
+- `L0_decoder_fp16` takes 1 to 16 points. The Mac scoring uses it.
+- `L0_decoder_fp16_fixed2` takes exactly 2 points. Use it on the iPhone, where it runs on the GPU.
+  One tap is 2 points (the tap and a padding point). One box is 2 points (its corners).
+- `--decoder-points 2 3 4 5 6` writes more sizes. `--per-stage` writes one file per encoder part.
+- Core ML has no bicubic resize. We replace it with two matrix products. Difference from PyTorch: about 1e-6.
+- A box is two points with labels 2 and 3. With no box, add the point (0, 0, -1).
 
-## 2. 8-bit weights (any encoder)
+## 2. 8-bit weights
 
 ```bash
-python export/quantize_coreml.py coreml/L0_encoder_fp16.mlpackage   # -> coreml/L0_encoder_w8.mlpackage
-python export/quantize_coreml.py coreml/*_encoder_fp16.mlpackage    # every exported encoder, stock or pruned
+python export/quantize_coreml.py coreml/L0_encoder_fp16.mlpackage
 ```
 
-- The script only reads the Core ML model, so stock and pruned encoders get the same treatment:
-  int8, linear symmetric, one scale per output channel, tensors under 2,048 values left FP16, no
-  calibration data.
-- Quantize only encoders. Pair every one with the stock `L0_decoder_fp16`.
-- It prints the size on disk and the bits per weight, and adds a row to `results/quantization.jsonl`.
-- **Which layers stay FP16:** by default the 1x1 output conv of every block in stages 3 and 4
-  (`--keep-fp16 proj3 proj4`, 10 of 69 convs). Quantizing those is what breaks 8-bit. Each is
-  followed by a BatchNorm with a large gain (median mostly 14-83x, against about 2x for similar
-  layers that quantize fine), so its 8-bit error enters the main signal path at a large size.
-  It happens with FP32 compute too, so it is separate from the FP16 issue.
-- Other choices: `--keep-fp16 none` (everything 8-bit, file `*_w8-all`), or any of
-  `stage0..stage4`, `neck`, `proj3`, `proj4`.
+- Writes `L0_encoder_w8.mlpackage`: 40 MB instead of 59 MB.
+- Ten layers stay 16-bit: the last layer of each block in stages 3 and 4. In 8 bits they break accuracy.
+- It works on any encoder, stock or pruned.
 
-Stock L0 on a Mac, CPU + GPU, first 100 val photos (623 objects):
+## 3. Prune the encoder
 
-- FP16 Core ML, the baseline (58.7 MB): 60.0 / 76.1 / 81.3 / 80.9
-- 8-bit everywhere (29.7 MB): 43.2 / 66.8 / 74.7 / 74.2
-- **8-bit with proj3 + proj4 kept FP16, the default (40.2 MB): 60.4 / 76.2 / 81.0 / 80.9**
-- The other variants, and the layer-by-layer scan, are in `results/quant_sensitivity/README.md`.
+```bash
+python scripts/sensitivity_scan.py --limit 100 --importance activation --reconstruct --save \
+  --combos stage4:0.5,stage3:0.25,neck:0.25 --out results/final_pruning
+python export/export_coreml.py --pruned results/final_pruning/models/stage4-50_stage3-25_neck-25.pt --out coreml
+```
 
-## 3. Check accuracy on a Mac
+- Cuts 50% of stage 4, 25% of stage 3 and 25% of the neck. No retraining.
+- Keep `--limit 100`. Another number picks other calibration photos and gives slightly different weights.
+- The notes are in `results/pruning/NOTES.md`.
+
+## 4. Score on a Mac
 
 ```bash
 python -m team_sam.evaluate --split val --backend coreml \
@@ -103,77 +63,44 @@ python -m team_sam.evaluate --split val --backend coreml \
   --compute-units CPU_AND_GPU --out results/fp16_coreml_val_CPU_AND_GPU.jsonl
 ```
 
-Compare with `results/fp32_torch_val.summary.json`. What we got on an M-series Mac, all 500 val photos:
+- `--split test` scores the 1,000 held-out photos.
+- Always use `CPU_AND_GPU`. On CPU only, or with all chips, the 16-bit encoder gives wrong masks.
+- `python scripts/summarize_results.py` puts all the scores in `results/summary.txt`.
 
-- PyTorch FP32: 57.9 / 75.9 / 79.6 / 80.0
-- **Core ML FP16, CPU + GPU (our baseline): 58.1 / 75.8 / 79.9 / 80.0**
-- Core ML FP16, CPU only: 47.9 / 71.0 / 77.8 / 77.2
-- Core ML FP16, All: 5.7 / 22.5 / 31.8 / 55.1
+## 5. Time a model on an iPhone with Xcode
 
-So run the FP16 encoder on CPU + GPU. On CPU only, or once the Neural Engine gets involved, it
-loses accuracy in encoder stages 3 and 4. The decoder is fine either way.
-
-- The FP32 and mixed FP16/FP32 rows, and what causes this, are in `results/coreml_diagnosis/README.md`.
-- The same scores as a graph: `results/coreml_accuracy.png`, drawn by `python scripts/plot_coreml_accuracy.py`.
-- Box score of the stock model by object size: small 76.6, medium 81.4, large 83.1.
-- Scores per object are in `results/fp32_torch_val.jsonl`. The full PyTorch run takes about 25
-  minutes on 4 CPU cores.
-
-## 4. Time a model on an iPhone (Xcode, no code needed)
-
-1. Open a `.mlpackage` in Xcode and go to **Performance**.
-2. Click **+**, choose the connected iPhone and the compute units, and run the test.
+1. Open a `.mlpackage` in Xcode and go to Performance.
+2. Click +, choose the iPhone and the compute units, and run the test.
 3. Export the report into `results/iphone_timing/`.
-4. Run `python scripts/summarize_iphone_timing.py`. It writes `summary.csv` and removes personal
-   details (serial number, phone name) from the reports. Do this before you commit them.
+4. Run `python scripts/summarize_iphone_timing.py`. It writes `summary.csv` and removes the serial
+   number and the phone's name from the reports. Do this before you commit them.
 
-- Keep the phone's screen on. With the screen off the same model runs about 10x slower.
-- The first prediction after installing a model takes a few seconds. Later ones are fast.
-- `python scripts/export_decoder_fixed.py --points 2 3 4 5 6` exports the decoders that run on the GPU.
-- On the iPhone 17 Pro Max, Core ML keeps this model off the Neural Engine even with "All".
-- Time to the first mask as a graph: `results/first_mask_time.png`, drawn by `python scripts/plot_first_mask_time.py`.
-- The per-part files (`L0_stage*`, `L0_neck`) can be timed the same way. We have not done that.
+- Keep the screen on. With the screen off the same model is about 10 times slower.
+- The first prediction after installing takes a few seconds.
 
-## 5. Timing app on an iPhone (`ios/TEAMBench`)
+## 6. The timing app (`ios/TEAMBench`)
 
-1. In Xcode, create a new iOS App project named `TEAMBench` (SwiftUI, iOS 17+).
-2. Delete the generated `ContentView.swift` and `TEAMBenchApp.swift`. Drag in everything in
-   `ios/TEAMBench/`, including the `BenchImages` folder ("Copy items" + add to target).
-3. Drag in `coreml/L0_encoder_fp16.mlpackage` and `coreml/L0_decoder_fp16.mlpackage`. Xcode
-   compiles them to `.mlmodelc`.
-4. Build in **Release** on the device, tap **Run benchmark**, then **Share CSV**.
-5. Summarize with `python scripts/summarize_iphone_bench.py`.
-6. For peak memory, use Instruments (Allocations / VM Tracker) on a fresh launch through the
-   first mask.
+1. In Xcode, make a new iOS App called `TEAMBench` (SwiftUI).
+2. Put in the four Swift files and the photos from `ios/TEAMBench/BenchImages`.
+3. Put in the models you want to time. Type their names in the app.
+4. Build in Release on the phone. Tap Run benchmark, then Share CSV.
 
-- The default is 15 warm-ups and 30 trials over 20 photos per compute-unit setting. You can run
-  all three settings or just one ("All only" = Neural Engine allowed).
-- With **Accuracy check** on, each setting's encoder output and mask are first compared with
-  CPU + GPU, the setting that matches PyTorch on the Mac. About 1.000 means the same output.
-- The CSV header records the device, iOS version, thermal state and settings.
-- Pick the setting with the lowest **p95 first_mask**, but only out of the ones that pass the
-  accuracy check in step 3. Fast with wrong masks doesn't count.
+- With Xcode 26 we first removed three build settings from the new project: Default Actor Isolation,
+  Approachable Concurrency and Member Import Visibility. We did not try with them left on.
+- The app can compare a chip setting with CPU + GPU on the phone (the Accuracy check switch).
 
-## 6. Demo app (`ios/TEAM`)
+## 7. The demo app (`ios/TEAM`)
 
-- Build steps are in `ios/TEAM/README.md`.
-- A tap and a box both reach the decoder as 2 points, so one small decoder file is enough.
-  More taps per object would need the 3 to 6 point decoders and a small change in `SAMPipeline`.
-- Models load with CPU + GPU, the setting whose masks match PyTorch.
-- If signing complains about iCloud or Push Notifications, remove those two capabilities.
-  The app does not use them.
-- The tests in `ios/TEAMTests` have not been run yet. To try them, put the two files in a unit
-  test target and press Cmd-U with the iPhone chosen.
+Build steps are in `ios/TEAM/README.md`.
 
-## Evaluation protocol (frozen)
+- A tap and a box are both 2 points, so the app only needs the 2-point decoder.
+- Its tests in `ios/TEAMTests` have not been run.
 
-- Splits: 2,000 train2017 photos, 500 val and 1,000 test (both from val2017, no overlap), in
-  `splits/splits.json`.
-- Objects: non-crowd, mask of at least 100 px in the original photo.
-- Click 1: the point inside the true mask farthest from its boundary (the photo's border counts
-  as boundary). The decoder returns several masks and we keep the one with the highest predicted IoU.
-- Clicks 2+: the deepest point of the largest error region (positive if the object was missed
-  there, negative if the mask spilled over). All clicks so far are passed, with a single mask
-  out. If no errors remain, the mask is kept.
-- Box: the true box, single mask out. Reported overall and by COCO size (small < 32², medium < 96²).
-- A row per object is saved, so paired bootstrap intervals over photos can be computed later.
+## How we score
+
+- Photos: 500 val and 1,000 test from COCO val2017, no overlap. The lists are in `splits/splits.json`.
+- Objects: no crowds, and at least 100 pixels.
+- Click 1 is the point deepest inside the object. The decoder gives several masks and we keep its best guess.
+- Clicks 2 to 5 go to the middle of the biggest mistake. All clicks so far are passed again.
+- Box: the true box.
+- The score is mIoU: how much the mask overlaps the true one, from 0 to 100.

@@ -14,10 +14,11 @@ Which file does the app use ?
   Inputs and outputs are the same as the stock decoder.
 
 Technical Details:
-  The only code difference from export_coreml.Decoder: the stock version expands the labels to the
-  embedding's size (expand_as, which becomes shape + tile), this one lets them broadcast. The script
-  checks in PyTorch that both give the same numbers, then checks each converted model against
-  PyTorch on real image embeddings (needs macOS).
+  export/export_coreml.py already writes the 2-point file. Use this script for more sizes, and for
+  the fuller check: it compares each converted model with PyTorch on real image embeddings (needs
+  macOS). The decoder class is export_coreml.FixedDecoder. Its only difference from the stock one:
+  the stock version expands the labels to the embedding's size (expand_as, which becomes shape +
+  tile), this one lets them broadcast.
 
 Outputs: coreml/L0_decoder_fp16_fixed<N>.mlpackage, and a copy in coreml/iphone_timing/ for Xcode.
 
@@ -46,21 +47,6 @@ from team_sam.model import load_sam  # noqa: E402  (first: it makes the efficien
 import coremltools as ct  # noqa: E402
 import export_coreml as ex  # noqa: E402
 from check_prune_exact import load_inputs  # noqa: E402  (benchmark photos, resized and normalized)
-
-
-class FixedDecoder(ex.Decoder):
-    """export_coreml.Decoder without expand_as. Same output, no size-dependent operations."""
-
-    def _embed_points(self, coords: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
-        pe = self.sam.prompt_encoder
-        coords = (coords + 0.5) / self.img_size
-        emb = pe.pe_layer._pe_encoding(coords)
-        labels = labels.unsqueeze(-1)  # (1, N, 1): broadcasts over the embedding's channels
-        emb = emb * (labels != -1)
-        emb = emb + pe.not_a_point_embed.weight * (labels == -1)
-        for i in range(pe.num_point_embeddings):
-            emb = emb + pe.point_embeddings[i].weight * (labels == i)
-        return emb
 
 
 def example_prompt(n: int, seed: int, box: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
@@ -162,7 +148,7 @@ def main() -> None:
 
     torch.manual_seed(0)
     sam = load_sam()
-    stock, fixed = ex.Decoder(sam).eval(), FixedDecoder(sam).eval()
+    stock, fixed = ex.Decoder(sam).eval(), ex.FixedDecoder(sam).eval()
     with torch.no_grad():
         embeddings = sam.image_encoder(load_inputs(args.photos))  # real image embeddings, (photos, 256, 64, 64)
     for n in sorted(set(args.points)):

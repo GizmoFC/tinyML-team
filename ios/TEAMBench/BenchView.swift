@@ -26,6 +26,7 @@ struct BenchView: View {
     @State private var csvURL: URL?
     @State private var running = false
     @State private var encoderName = "L0_encoder_fp16"
+    @State private var decoderName = "L0_decoder_fp16"
     @State private var unitsChoice = UnitsChoice.allThree
     @State private var accuracyCheck = true
     @State private var accuracy: [AccuracyStats] = []
@@ -42,6 +43,8 @@ struct BenchView: View {
             List {
                 Section("Model") {
                     TextField("Encoder model name", text: $encoderName)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Decoder model name", text: $decoderName)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Picker("Compute units", selection: $unitsChoice) {
                         ForEach(UnitsChoice.allCases) { Text($0.rawValue).tag($0) }
@@ -98,6 +101,7 @@ struct BenchView: View {
         let images = loadImages()
         var cfg = Benchmark.Config()
         cfg.encoderName = encoderName.trimmingCharacters(in: .whitespaces)
+        cfg.decoderName = decoderName.trimmingCharacters(in: .whitespaces)
         cfg.computeUnits = unitsChoice.units
         cfg.accuracyCheck = accuracyCheck
         DispatchQueue.global(qos: .userInitiated).async {

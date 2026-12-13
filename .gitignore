@@ -7,3 +7,5 @@ coreml/
 *.mlpackage
 .DS_Store
 xcuserdata/
+*.pt
+results/quick/

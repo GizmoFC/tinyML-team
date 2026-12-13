@@ -16,6 +16,12 @@ Produces:
         padding point (0, 0, -1), as SAM's ONNX export does.
       outputs low_res_masks (1,4,256,256) logits, iou_predictions (1,4)
         index 0 = single-mask output, indices 1-3 = multimask outputs.
+  <out>/L0_decoder_<prec>_fixed<N>.mlpackage (one per --decoder-points N, default 2)
+      The same decoder for exactly N points. Use this one on the iPhone: the flexible decoder
+      above runs entirely on the CPU there (about 93 ms), a fixed size runs on the GPU (about
+      3 ms, results/iphone_timing/). One tap = 2 points (the tap + the padding point), one
+      box = 2 points (its corners). Same weights and same outputs as the flexible decoder,
+      which the Mac accuracy check keeps using because it sends 2, 4 or 6 points.
   With --per-stage, it also writes one encoder sub-model per backbone stage plus
   the neck (L0_stage*_<prec>.mlpackage) for per-block timing in Xcode's
   Performance report.
@@ -30,6 +36,7 @@ since pruning only changes the encoder and all models share the stock decoder.
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -103,6 +110,22 @@ class Decoder(nn.Module):
         b, c, h, w = up.shape
         masks = (hyper_in @ up.reshape(b, c, h * w)).reshape(b, -1, h, w)
         return masks, md.iou_prediction_head(iou_token_out)
+
+
+class FixedDecoder(Decoder):
+    """Decoder without expand_as, for a fixed number of points. Same output as Decoder: expand_as
+    becomes the size-dependent operations "shape" and "tile", which the iPhone GPU cannot run."""
+
+    def _embed_points(self, coords: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        pe = self.sam.prompt_encoder
+        coords = (coords + 0.5) / self.img_size
+        emb = pe.pe_layer._pe_encoding(coords)
+        labels = labels.unsqueeze(-1)  # (1, N, 1): broadcasts over the embedding's channels
+        emb = emb * (labels != -1)
+        emb = emb + pe.not_a_point_embed.weight * (labels == -1)
+        for i in range(pe.num_point_embeddings):
+            emb = emb + pe.point_embeddings[i].weight * (labels == i)
+        return emb
 
 
 def _interp_matrix(n_in: int, n_out: int, mode: str, align_corners: bool) -> torch.Tensor:
@@ -193,6 +216,41 @@ def export_decoder(sam, out: Path, prec: str, target) -> Path:
     return path
 
 
+def export_decoder_fixed(sam, out: Path, prec: str, target, points: int) -> Path:
+    """Export the decoder for exactly `points` prompt points (requires points >= 2), and print how
+    far its PyTorch output is from the flexible decoder's (should be 0)."""
+    flexible, model = Decoder(sam).eval(), FixedDecoder(sam).eval()
+    ex = (
+        torch.randn(1, 256, 64, 64),
+        torch.randint(0, 1024, (1, points, 2)).float(),
+        torch.tensor([[1.0] * (points - 1) + [-1.0]]),
+    )
+    with torch.no_grad():
+        diff = max(float((a - b).abs().max()) for a, b in zip(flexible(*ex), model(*ex)))
+    print(f"  {points} points: fixed decoder vs flexible decoder in PyTorch, max |diff| = {diff:.2e}")
+    traced = torch.jit.trace(model, ex)
+    ml = ct.convert(
+        traced,
+        inputs=[
+            ct.TensorType(name="image_embeddings", shape=(1, 256, 64, 64)),
+            ct.TensorType(name="point_coords", shape=(1, points, 2)),
+            ct.TensorType(name="point_labels", shape=(1, points)),
+        ],
+        outputs=[ct.TensorType(name="low_res_masks"), ct.TensorType(name="iou_predictions")],
+        convert_to="mlprogram",
+        compute_precision=_precision(prec),
+        minimum_deployment_target=target,
+    )
+    ml.short_description = (
+        f"EfficientViT-SAM prompt encoder + mask decoder, fixed to {points} points. Coordinates in 1024 frame."
+    )
+    path = out / f"L0_decoder_{prec}_fixed{points}.mlpackage"
+    if path.exists():
+        shutil.rmtree(path)
+    ml.save(str(path))
+    return path
+
+
 class _Stage(nn.Module):
     def __init__(self, mod):
         super().__init__()
@@ -252,7 +310,12 @@ def main() -> None:
     ap.add_argument("--per-stage", action="store_true")
     ap.add_argument("--skip-encoder", action="store_true")
     ap.add_argument("--skip-decoder", action="store_true")
+    ap.add_argument("--decoder-points", type=int, nargs="*", default=[2], metavar="N",
+                    help="also export a fixed-size decoder for each N points (for the iPhone GPU); "
+                         "give no number to skip")
     args = ap.parse_args()
+    if any(n < 2 for n in args.decoder_points):
+        ap.error("--decoder-points must be at least 2 (one tap plus the padding point)")
 
     target = {16: ct.target.iOS16, 17: ct.target.iOS17, 18: ct.target.iOS18}[args.ios]
     args.out.mkdir(parents=True, exist_ok=True)
@@ -280,6 +343,8 @@ def main() -> None:
         print("encoder ->", export_encoder(sam, args.out, args.precision, target, prefix, desc))
     if not args.skip_decoder:
         print("decoder ->", export_decoder(sam, args.out, args.precision, target))
+        for n in sorted(set(args.decoder_points)):
+            print("decoder ->", export_decoder_fixed(sam, args.out, args.precision, target, n))
     if args.per_stage:
         export_stages(sam, args.out, args.precision, target, prefix)
 

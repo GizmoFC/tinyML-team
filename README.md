@@ -1,16 +1,18 @@
 # TEAM: Tap and Edit Anything Model
 
-We shrink the EfficientViT-SAM-L0 model and run it on an iPhone.
-You tap an object in a photo, and the phone finds it.
+We make the EfficientViT-SAM-L0 model smaller and run it on an iPhone.
+You tap an object in a photo and the phone finds it.
 
-## Results
+Class project for MIT 6.5940, Fall 2026.
 
-- **Same accuracy on Apple chips:** 58.1, original 57.9 (mIoU, 1 click).
-- **8-bit weights:** 59 MB down to 40 MB. Same accuracy.
-- **Pruned + 8-bit:** 26 MB. Loses about 3 points with 1 click.
-- **iPhone 17 Pro Max:** first mask in 18 ms of model time. It was 110 ms.
+## What we got
 
-Always run the model on **CPU + GPU**. Other settings lose accuracy.
+- The encoder went from 59 MB to 26 MB.
+- First mask on an iPhone 17 Pro Max: 116 ms before, 19 ms now.
+- A second tap on the same photo: 96 ms before, 5 ms now.
+- Accuracy is the same with a box or with several clicks. With one click it drops about 3 points.
+
+Run the model on CPU + GPU. Other chip settings give wrong masks.
 
 ## Set up
 
@@ -18,38 +20,27 @@ Always run the model on **CPU + GPU**. Other settings lose accuracy.
 git clone --recurse-submodules https://github.com/GizmoFC/tinyML-team && cd tinyML-team
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-scripts/setup_assets.sh            # L0 weights + COCO val2017 (~1 GB). Add --train for the 2,000 train images
+scripts/setup_assets.sh     # downloads the model and the COCO photos, about 1 GB
 ```
 
-- Use Python 3.11, 3.12 or 3.13.
-- Use torch 2.7.
+Use Python 3.11, 3.12 or 3.13.
 
 ## Run
 
 ```bash
-# 1. make the Core ML files
-python export/export_coreml.py --out coreml --per-stage
-
-# 2. make an 8-bit copy of the encoder
-python export/quantize_coreml.py coreml/L0_encoder_fp16.mlpackage
-
-# 3. check accuracy on a Mac
-python -m team_sam.evaluate --split val --backend coreml \
-  --encoder coreml/L0_encoder_fp16.mlpackage --decoder coreml/L0_decoder_fp16.mlpackage \
-  --compute-units CPU_AND_GPU --out results/fp16_coreml_val_CPU_AND_GPU.jsonl
+./run_all.sh --quick    # 20 photos, about 15 minutes
+./run_all.sh            # everything, about 4.5 hours
 ```
 
-## Folders
+You need a Mac. The results end up in `results/summary.txt`.
 
-- `team_sam/`: the Python library
-- `export/`: makes the Core ML files
-- `scripts/`: scans and summaries
-- `ios/TEAM/`: the demo app
-- `ios/TEAMBench/`: the timing app
-- `results/`: all the numbers
-- `splits/`: the frozen photo lists. Do not regenerate them.
+## The two apps
+
+- `ios/TEAM` is the demo app. Tap an object, then edit it.
+- `ios/TEAMBench` is the timing app. It only measures.
+
+To build the demo app, read `ios/TEAM/README.md`.
 
 ## More
 
-- The demo app: `ios/TEAM/README.md`
-- Everything else: `docs/details.md`
+Everything else is in `docs/details.md`: each step by itself, how we time on the iPhone, and how we score.
