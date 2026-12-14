@@ -61,3 +61,5 @@ You need a Mac. The results end up in `results/summary.txt`.
 
 - Built on [EfficientViT-SAM](https://github.com/mit-han-lab/efficientvit) from the MIT HAN Lab, and the COCO photos.
 - We thank Prof. Song Han, Shang Yang, and the 6.5940 teaching staff.
+
+For more details on each step, see [docs/details.md](docs/details.md).
