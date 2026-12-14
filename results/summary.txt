@@ -1,0 +1,20 @@
+Accuracy: mIoU in %, as 1 click / 3 clicks / 5 clicks / box.
+Change: 1-click mIoU against the baseline on the same objects, with a 95% interval from
+resampling photos.
+
+val: 16-bit Core ML. Change is against the original PyTorch model
+  PyTorch original            57.9 / 75.9 / 79.6 / 80.0    500 photos, 3241 objects
+  Core ML 16-bit, CPU + GPU   58.1 / 75.8 / 79.9 / 80.0    500 photos, 3241 objects   change  +0.1 (-0.1 to +0.4)
+  Core ML 16-bit, CPU only    47.9 / 71.0 / 77.8 / 77.2    500 photos, 3241 objects   change -10.1 (-11.2 to -8.9)
+  Core ML 16-bit, all chips    5.7 / 22.5 / 31.8 / 55.1    500 photos, 3241 objects   change -52.3 (-53.7 to -50.7)
+
+val: compressed encoders. Change is against 16-bit Core ML on CPU + GPU
+  stock, 8-bit weights        60.4 / 76.2 / 81.0 / 80.9    100 photos,  623 objects   change  +0.4 (-0.3 to +1.1)
+  pruned, 16-bit              56.8 / 75.9 / 80.8 / 80.1    100 photos,  623 objects   change  -3.2 (-5.4 to -1.2)
+  pruned, 8-bit weights       56.7 / 75.3 / 80.1 / 79.9    100 photos,  623 objects   change  -3.2 (-5.4 to -1.2)
+
+test, the held-out photos. Change is against the stock 16-bit encoder
+  stock, 16-bit               57.8 / 75.9 / 79.7 / 79.8   1000 photos, 6819 objects
+  stock, 8-bit weights        57.5 / 76.0 / 79.8 / 79.8   1000 photos, 6819 objects   change  -0.3 (-0.5 to -0.1)
+  pruned, 16-bit              54.0 / 73.7 / 79.1 / 78.8   1000 photos, 6819 objects   change  -3.7 (-4.4 to -3.1)
+  pruned, 8-bit weights       53.9 / 73.4 / 78.8 / 78.8   1000 photos, 6819 objects   change  -3.9 (-4.6 to -3.2)

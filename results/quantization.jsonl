@@ -1,0 +1,1 @@
+{"src": "coreml/L0_encoder_fp16.mlpackage", "dst": "coreml/L0_encoder_w8.mlpackage", "weight_threshold": 2048, "keep_fp16": ["proj3", "proj4"], "convs_kept_fp16": 10, "num_weights": 30724256, "size_MB_before": 58.74090003967285, "size_MB_after": 40.181124687194824, "bits_per_weight_before": 16.001799750659544, "bits_per_weight_after": 10.931135582257875}

@@ -5,6 +5,7 @@ The main README is the short version. This page has each step by itself.
 ## Where the results are
 
 - `results/summary.txt`: every accuracy number in one table.
+- `results/test`: the four encoders on the 1,000 test photos.
 - `results/coreml_diagnosis`: why the 16-bit model only works on CPU + GPU.
 - `results/quant_sensitivity`: 8-bit weights.
 - `results/pruning` and `results/pruned_coreml`: the pruned encoder.

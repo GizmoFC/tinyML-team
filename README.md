@@ -1,16 +1,29 @@
 # TEAM: Tap and Edit Anything Model
 
-We make the EfficientViT-SAM-L0 model smaller and run it on an iPhone.
-You tap an object in a photo and the phone finds it.
+Tap an object in a photo and the phone finds it. Then you edit it. Everything runs on the iPhone.
 
+We make the EfficientViT-SAM-L0 model smaller (channel pruning and 8-bit weights) and run it with Core ML.
 Class project for MIT 6.5940, Fall 2026.
 
-## What we got
+[Demo video](https://tinyurl.com/TINYML-TEAM-DEMO)
 
-- The encoder went from 59 MB to 26 MB.
-- First mask on an iPhone 17 Pro Max: 116 ms before, 19 ms now.
-- A second tap on the same photo: 96 ms before, 5 ms now.
-- Accuracy is the same with a box or with several clicks. With one click it drops about 3 points.
+## Results
+
+| Encoder          | Size    | 1 click | 3 clicks | 5 clicks | Box  |
+|------------------|---------|---------|----------|----------|------|
+| Unpruned, 16-bit | 58.7 MB | 57.8    | 75.9     | 79.7     | 79.8 |
+| Unpruned, 8-bit  | 40.2 MB | 57.5    | 76.0     | 79.8     | 79.8 |
+| Pruned, 16-bit   | 39.4 MB | 54.0    | 73.7     | 79.1     | 78.8 |
+| Pruned, 8-bit    | 25.6 MB | 53.9    | 73.4     | 78.8     | 78.8 |
+
+Accuracy is mIoU on 1,000 COCO photos that we kept aside for the final test.
+
+- 8-bit weights cost almost nothing: 0.3 points with one click.
+- Pruning loses less than 1 point with a box or 5 clicks, and 3.7 points with one click.
+- On an iPhone 17 Pro Max, the time from a tap to the mask went from 110 ms to 18 ms.
+- Most of that comes from the decoder. We export it with a fixed input size, so it runs on the GPU.
+
+![Time to the first mask on an iPhone 17 Pro Max](results/first_mask_time.png)
 
 Run the model on CPU + GPU. Other chip settings give wrong masks.
 
@@ -34,13 +47,17 @@ Use Python 3.11, 3.12 or 3.13.
 
 You need a Mac. The results end up in `results/summary.txt`.
 
-## The two apps
+## What is in here
 
-- `ios/TEAM` is the demo app. Tap an object, then edit it.
-- `ios/TEAMBench` is the timing app. It only measures.
+- `team_sam/`: the model, the pruning and the scoring
+- `export/`: makes the Core ML files and their 8-bit versions
+- `scripts/`: the experiments and the graphs
+- `ios/TEAM`: the demo app. Tap an object, then edit it. To build it, read `ios/TEAM/README.md`.
+- `ios/TEAMBench`: the timing app. It only measures.
+- `results/`: every number we report. Start with `results/summary.txt`.
+- `docs/details.md`: each step by itself, how we time on the iPhone, and how we score
 
-To build the demo app, read `ios/TEAM/README.md`.
+## Acknowledgments
 
-## More
-
-Everything else is in `docs/details.md`: each step by itself, how we time on the iPhone, and how we score.
+- Built on [EfficientViT-SAM](https://github.com/mit-han-lab/efficientvit) from the MIT HAN Lab, and the COCO photos.
+- We thank Prof. Song Han, Shang Yang, and the 6.5940 teaching staff.
