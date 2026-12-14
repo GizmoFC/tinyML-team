@@ -3,7 +3,7 @@
 Tap an object in a photo and the phone finds it. Then you edit it. Everything runs on the iPhone.
 
 We make the EfficientViT-SAM-L0 model smaller (channel pruning and 8-bit weights) and run it with Core ML.
-Class project for MIT 6.5940, Fall 2026.
+Class Final project for MIT 6.5940, Fall 2026.
 
 [Demo video](https://tinyurl.com/TINYML-TEAM-DEMO)
 
