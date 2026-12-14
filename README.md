@@ -25,7 +25,7 @@ Accuracy is mIoU on 1,000 COCO photos that we kept aside for the final test.
 
 ![Time to the first mask on an iPhone 17 Pro Max](results/first_mask_time.png)
 
-Run the model on CPU + GPU. Other chip settings give wrong masks.
+Run the model on CPU + GPU.
 
 ## Set up
 
